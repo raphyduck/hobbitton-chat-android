@@ -51,7 +51,6 @@ import com.garfiec.librechat.feature.tasks.navigation.tasksEntries
 import com.garfiec.librechat.feature.tasks.share.PendingShare
 import com.garfiec.librechat.feature.tasks.share.ShareTarget
 import com.garfiec.librechat.shared.engine.lock.AppLockGate
-import com.garfiec.librechat.shared.engine.lock.LocalAppUnlocked
 import com.garfiec.librechat.shared.engine.voice.EngineVoiceScreen
 import com.garfiec.librechat.shared.resources.Res
 import com.garfiec.librechat.shared.resources.engine_chat_delete_failed
@@ -115,12 +114,13 @@ fun EngineNavHost(
                     null -> Unit
                     false -> PortalSignInScreen(onSignedIn = viewModel::onSignedIn)
                     // The app's lock (28/10/2026) over everything signed in.
-                    true -> AppLockGate(onSignOut = viewModel::signOut) {
+                    true -> AppLockGate(onSignOut = viewModel::signOut) { unlocked ->
                         val account = DrawerAccount(
                             name = identity?.nom?.takeIf { it.isNotBlank() } ?: identity?.prenom?.takeIf { it.isNotBlank() },
                             host = addresses?.baseUrl?.let(CleartextPolicy::hostOf),
                         )
                         EngineMainLayout(
+                            unlocked = unlocked,
                             chats = chats,
                             allChats = allChats,
                             search = search,
@@ -177,6 +177,7 @@ fun EngineNavHost(
  */
 @Composable
 private fun EngineMainLayout(
+    unlocked: Boolean,
     chats: EngineChatsState,
     allChats: EngineChatsState,
     search: EngineChatsState?,
@@ -259,7 +260,7 @@ private fun EngineMainLayout(
     val shown = conversationOnScreen(
         activeChat = activeChat,
         resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED),
-        unlocked = LocalAppUnlocked.current,
+        unlocked = unlocked,
         drawerShut = drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed,
         sheetShown = pendingShare != null && pendingShare.target == null,
     )
