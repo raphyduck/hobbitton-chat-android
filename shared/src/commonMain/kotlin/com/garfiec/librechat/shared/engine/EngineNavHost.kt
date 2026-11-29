@@ -29,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -54,6 +56,7 @@ import com.garfiec.librechat.shared.resources.Res
 import com.garfiec.librechat.shared.resources.engine_chat_delete_failed
 import com.garfiec.librechat.shared.resources.engine_chat_delete_failed_ok
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -111,12 +114,13 @@ fun EngineNavHost(
                     null -> Unit
                     false -> PortalSignInScreen(onSignedIn = viewModel::onSignedIn)
                     // The app's lock (28/10/2026) over everything signed in.
-                    true -> AppLockGate(onSignOut = viewModel::signOut) {
+                    true -> AppLockGate(onSignOut = viewModel::signOut) { unlocked ->
                         val account = DrawerAccount(
                             name = identity?.nom?.takeIf { it.isNotBlank() } ?: identity?.prenom?.takeIf { it.isNotBlank() },
                             host = addresses?.baseUrl?.let(CleartextPolicy::hostOf),
                         )
                         EngineMainLayout(
+                            unlocked = unlocked,
                             chats = chats,
                             allChats = allChats,
                             search = search,
@@ -173,6 +177,7 @@ fun EngineNavHost(
  */
 @Composable
 private fun EngineMainLayout(
+    unlocked: Boolean,
     chats: EngineChatsState,
     allChats: EngineChatsState,
     search: EngineChatsState?,
@@ -245,20 +250,30 @@ private fun EngineMainLayout(
         )
     }
 
-    // What is on screen is read (16/10/2026): the conversation as it opens, and again as it is left,
-    // so a reply that arrived while it was shown does not come back unread. Leaving the app counts
-    // as leaving it, the same as opening another one.
+    // What is truly on screen is read (29/11/2026, Raphaël's rule): the conversation at the top,
+    // the app in the foreground, unlocked, the drawer shut and no sheet over it. It is marked as it
+    // comes into view (after READ_DWELL_MS) and as it goes out of view, never later: a reply that
+    // lands while the app is away or the drawer covers it stays unread. Until then it was marked
+    // as it was left, which covered everything that had landed out of sight.
     val markRead by rememberUpdatedState(onMarkRead)
-    LaunchedEffect(activeChat) {
-        val shown = activeChat ?: return@LaunchedEffect
-        markRead(shown)
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val shown = conversationOnScreen(
+        activeChat = activeChat,
+        resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED),
+        unlocked = unlocked,
+        drawerShut = drawerState.currentValue == DrawerValue.Closed && drawerState.targetValue == DrawerValue.Closed,
+        sheetShown = pendingShare != null && pendingShare.target == null,
+    )
+    LaunchedEffect(shown) {
+        val read = shown ?: return@LaunchedEffect
+        delay(READ_DWELL_MS)
+        markRead(read)
         try {
             awaitCancellation()
         } finally {
-            markRead(shown)
+            markRead(read)
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { activeChat?.let(markRead) }
 
     // A session alone on the stack: Nav 3 hands back to the system there, which closed the app.
     // Composed before the drawer, so an open drawer still takes the back first.

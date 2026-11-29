@@ -81,14 +81,15 @@ import org.koin.compose.viewmodel.koinViewModel
  * The lock over the signed-in app (28/10/2026): a code to create when there is none, the code (or
  * the fingerprint) to give when locked. The app below is composed only once it has been opened,
  * then kept under the lock so a return finds it where it was; while locked it is hidden from the
- * accessibility services too. [onSignOut] runs after the last wrong code.
+ * accessibility services too. [onSignOut] runs after the last wrong code. [content] is told
+ * whether the lock is lifted (29/11/2026): a conversation kept under the lock is not read.
  */
 @Composable
 fun AppLockGate(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AppLockViewModel = koinViewModel(),
-    content: @Composable () -> Unit,
+    content: @Composable (unlocked: Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     var opened by remember { mutableStateOf(false) }
@@ -100,7 +101,9 @@ fun AppLockGate(
     Box(modifier.fillMaxSize()) {
         if (opened) {
             val hidden = state.lock != LockState.UNLOCKED
-            Box(Modifier.fillMaxSize().then(if (hidden) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
+            Box(Modifier.fillMaxSize().then(if (hidden) Modifier.clearAndSetSemantics {} else Modifier)) {
+                content(!hidden)
+            }
         }
         when (state.lock) {
             LockState.CHECKING -> LockSurface {}

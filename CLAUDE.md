@@ -132,7 +132,12 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   each), and a row found in its messages shows who wrote the latest one that matched, when, and
   its words, the found ones in bold (`SearchExcerpt`, `excerptSpans`). A scheduler that does not
   answer leaves the titles alone.
-  Unread = moved since this device last showed it (`ConversationReads`), or since the scheduler
+  Unread = moved since this device last showed it (`ConversationReads`; « showed » means truly in
+  view since 29/11/2026, Raphaël: « que le marquage en lu se fasse que quand l'application est au
+  premier plan et que la session est vraiment ouverte et pas caché par exemple [par] le menu sur la
+  gauche »: the app resumed, unlocked, the drawer shut, no share sheet, a second in view first,
+  marked as it comes into view and as it goes out of view, `conversationOnScreen`; until then the
+  mark made as a conversation was left covered what had landed while the app was away), or since the scheduler
   marked it read (22/10/2026: its unread mission withdrew a question a reply had made moot,
   `retirer_question`, read back through `conversations_lues`; since 27/10/2026 evening also a
   conversation read aloud by phone, and the device tells the scheduler its own mark at every
