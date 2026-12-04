@@ -105,7 +105,9 @@ Since 12/10/2026 chats and tasks are one conversation, as on Claude.ai.
   a run's title read as a run without a verdict, never unread, and left out of the drawer; a
   session seen in-conversation is recorded as a chat so the reading holds once its run leaves the
   scheduler's last 200). A discreet mission's
-  runs are left out (`runHidden`, 19/10/2026), failed or not since 20/10 (its failure shows on its row
+  runs are left out (`runHidden`, 19/10/2026; by session since 04/12/2026, the scheduler's
+  `sessions_discretes`, `SchedulerApi.discreetSessions`, read with the snapshot: the flag is each
+  run's own and outlives its mission), failed or not since 20/10 (its failure shows on its row
   under Programmées); a session the
   scheduler lists as a run counts as one even when its title is not recognised. `classifySession` +
   `SessionKindStore` (`EngineSessionKinds`) leave out a session that has said nothing yet; at most

@@ -163,16 +163,17 @@ fun runHasNews(run: SchedulerRun?): Boolean =
     run != null && (run.hasNews == true || run.succeeded == false || run.incomplete)
 
 /**
- * Whether a run stays out of the conversation lists (19/10/2026): its mission is discreet (a
- * background mission, which speaks through a report or a decision conversation), failed or not
- * (Raphaël's rule, 20/10/2026: traiter-les-non-lus, failing on a spent budget, filled the drawer;
- * its failure stays in the mission's history under Programmées, whose row turns red).
- * [discreetMissions] names the missions the scheduler marks discreet: the flag of each mission
- * (`discrete`, set from Programmées; 03/11/2026, Raphaël: the flag decides, never the title alone),
- * completed by the flag its latest runs carry. A session is known by its mission whatever its age.
+ * Whether a session stays out of the conversation lists (19/10/2026): it is the run of a discreet
+ * mission (a background mission, which speaks through a report or a decision conversation),
+ * failed or not (Raphaël's rule, 20/10/2026: traiter-les-non-lus, failing on a spent budget,
+ * filled the drawer; its failure stays in the mission's history under Programmées, whose row
+ * turns red). [discreetSessions] names those sessions: since 04/12/2026 (Raphaël: « le drapeau
+ * devrait être hérité pour chaque session ») the flag is each run's own, set by the scheduler when
+ * the run starts and changed with its mission's, so a deleted mission's runs stay out
+ * (`sessions_discretes`). Until then the app read the flag off the missions and a deleted
+ * mission's runs all came back into the lists.
  */
-fun runHidden(mission: String?, discreetMissions: Set<String>): Boolean =
-    mission != null && mission in discreetMissions
+fun runHidden(sessionId: String, discreetSessions: Set<String>): Boolean = sessionId in discreetSessions
 
 /**
  * Whether a session that moved since this device showed it counts as unread: a conversation always,
@@ -373,8 +374,7 @@ class EngineMissionRepository(
         val runs = snapshot.runs
         val sessions = snapshot.sessions
         val recorded = recordedKinds()
-        val discreetMissions = snapshot.discreetMissions +
-            runs.values.filter { it.discreet }.mapNotNull { it.mission }
+        val discreetSessions = snapshot.discreetSessions + runs.filterValues { it.discreet }.keys
         val searching = query.isNotBlank()
         val hits = contentSearch?.await().orEmpty()
         val readBudget = if (searching) MAX_SEARCH_CLASSIFICATION_READS else MAX_CLASSIFICATION_READS
@@ -409,7 +409,7 @@ class EngineMissionRepository(
                 val inMessages = hits[session.id]?.takeIf { it.inMessages }
                 val match = if (searching) SearchMatch(inTitle = title.matchesSearch(query)).withMessages(inMessages) else null
                 val left = (mission != null && scope == ChatScope.MANUAL) ||
-                    runHidden(mission, discreetMissions) ||
+                    runHidden(session.id, discreetSessions) ||
                     (match != null && !match.inTitle && !match.inMessages)
                 if (left) continue
                 // A session whose messages matched has said something: a chat unless known otherwise,
@@ -482,9 +482,9 @@ class EngineMissionRepository(
         val reads: ReadSnapshot?,
         val runs: Map<String, SchedulerRun>,
         val sessions: List<EngineSession>,
-        // The missions the scheduler marks discreet (03/11/2026): read off the missions themselves,
-        // not off the last 200 runs, so a run of any age stays out of the lists.
-        val discreetMissions: Set<String> = emptySet(),
+        // The sessions the scheduler keeps out of the lists (04/12/2026): every discreet run, not
+        // only the last 200, so a run of any age stays out, its mission deleted or not.
+        val discreetSessions: Set<String> = emptySet(),
         // The sessions the scheduler holds in pause on a spending ceiling (07/11/2026).
         val paused: Set<String> = emptySet(),
         // The sessions whose agent waits on a question to the person (11/11/2026).
@@ -503,7 +503,7 @@ class EngineMissionRepository(
             val local = async { reads?.let { store -> runCatching { store.snapshot() }.getOrNull() } }
             val server = async { if (reads != null) serverReads() else emptyMap() }
             val runs = async { if (scope == ChatScope.ALL) latestRuns() else emptyMap() }
-            val discreet = async { if (scope == ChatScope.ALL) discreetMissionNames() else emptySet() }
+            val discreet = async { if (scope == ChatScope.ALL) discreetSessions() else emptySet() }
             val paused = async { pausedSessionIds() }
             val asking = async {
                 runCatching { api.pendingQuestions().map { it.sessionId }.toSet() }.getOrDefault(emptySet())
@@ -518,7 +518,7 @@ class EngineMissionRepository(
                 reads = local.await()?.withServerReads(server.await()),
                 runs = runs.await(),
                 sessions = sessions.await(),
-                discreetMissions = discreet.await(),
+                discreetSessions = discreet.await(),
                 paused = paused.await(),
                 asking = asking.await(),
             )
@@ -554,10 +554,10 @@ class EngineMissionRepository(
             .onFailure { Logger.w(it) { "Conversations: the scheduler's read marks are unavailable" } }
             .getOrDefault(emptyMap())
 
-    /** The names of the missions the scheduler marks discreet; none when it does not answer. */
-    private suspend fun discreetMissionNames(): Set<String> =
-        runCatching { scheduler.state().missions.filter { it.discreet }.map { it.name }.toSet() }
-            .onFailure { Logger.w(it) { "Conversations: the scheduler's missions are unavailable" } }
+    /** The sessions the scheduler keeps out of the lists; none when it does not answer. */
+    private suspend fun discreetSessions(): Set<String> =
+        runCatching { scheduler.discreetSessions() }
+            .onFailure { Logger.w(it) { "Conversations: the scheduler's discreet sessions are unavailable" } }
             .getOrDefault(emptySet())
 
     /**
