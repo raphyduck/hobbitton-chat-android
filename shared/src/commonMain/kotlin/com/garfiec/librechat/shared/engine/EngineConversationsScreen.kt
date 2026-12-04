@@ -114,6 +114,15 @@ private fun ConversationList(
     val ordered = remember(state.chats) { inboxOrder(state.chats) }
     val (attention, others) = remember(ordered) { ordered.partition { needsAttention(it) } }
     val (paused, read) = remember(others) { others.partition { it.paused } }
+    val row: @Composable (EngineChatSummary) -> Unit = { chat ->
+        RecentChatItem(
+            chat = chat,
+            nowMillis = now,
+            selected = false,
+            onClick = { onOpenChat(chat) },
+            onDelete = onDeleteChat?.let { delete -> { delete(chat) } },
+        )
+    }
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         when {
             state.chats.isEmpty() && state.loading -> items(PLACEHOLDER_ROWS) { PlaceholderRow() }
@@ -131,40 +140,16 @@ private fun ConversationList(
             else -> {
                 if (attention.isNotEmpty()) {
                     item(key = "header-attention") { RecentHeader(stringResource(Res.string.engine_conversations_attention)) }
-                    items(attention, key = { it.sessionId }) { chat ->
-                        RecentChatItem(
-                            chat = chat,
-                            nowMillis = now,
-                            selected = false,
-                            onClick = { onOpenChat(chat) },
-                            onDelete = onDeleteChat?.let { delete -> { delete(chat) } },
-                        )
-                    }
+                    items(attention, key = { it.sessionId }) { chat -> row(chat) }
                 }
                 if (paused.isNotEmpty()) {
                     item(key = "header-paused") { RecentHeader(stringResource(Res.string.engine_conversations_paused)) }
-                    items(paused, key = { it.sessionId }) { chat ->
-                        RecentChatItem(
-                            chat = chat,
-                            nowMillis = now,
-                            selected = false,
-                            onClick = { onOpenChat(chat) },
-                            onDelete = onDeleteChat?.let { delete -> { delete(chat) } },
-                        )
-                    }
+                    items(paused, key = { it.sessionId }) { chat -> row(chat) }
                 }
                 if (read.isNotEmpty() && (attention.isNotEmpty() || paused.isNotEmpty())) {
                     item(key = "header-read") { RecentHeader(stringResource(Res.string.engine_conversations_read)) }
                 }
-                items(read, key = { it.sessionId }) { chat ->
-                    RecentChatItem(
-                            chat = chat,
-                            nowMillis = now,
-                            selected = false,
-                            onClick = { onOpenChat(chat) },
-                            onDelete = onDeleteChat?.let { delete -> { delete(chat) } },
-                        )
-                }
+                items(read, key = { it.sessionId }) { chat -> row(chat) }
                 if (state.more) {
                     item(key = "older") { LoadOlder(onLoadOlder) }
                 }
