@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -66,16 +67,14 @@ internal fun ShareTargetSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by rememberSaveable { mutableStateOf("") }
     val listed = remember(chats, search, query) {
-        when {
-            query.isBlank() -> chats.chats
-            search != null -> searchOrder(search.chats)
-            else -> chats.chats.filter { it.title.contains(query, ignoreCase = true) }
-        }
+        shownForSearch(chats.chats, query, search).let { if (query.isBlank()) it else searchOrder(it) }
     }
     val now = remember(listed) { Clock.System.now().toEpochMilliseconds() }
 
+    // imePadding lifts the sheet over the keyboard; the list takes weight so « Annuler » stays
+    // visible (same class of bug as TasksBottomSheet).
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, modifier = Modifier.testTag("share_target")) {
-        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).imePadding()) {
             Text(
                 stringResource(Res.string.engine_share_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -98,7 +97,7 @@ internal fun ShareTargetSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            LazyColumn(modifier = Modifier.heightIn(max = SHEET_LIST_MAX)) {
+            LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = SHEET_LIST_MAX)) {
                 item(key = "new") {
                     Row(
                         modifier = Modifier

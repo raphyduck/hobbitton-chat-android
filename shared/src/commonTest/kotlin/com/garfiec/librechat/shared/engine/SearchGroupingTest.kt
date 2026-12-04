@@ -45,4 +45,38 @@ class SearchGroupingTest {
         assertEquals(listOf("ouvert " to false, "jusqu'au bout" to true), excerptSpans("ouvert ⟦jusqu'au bout"))
         assertEquals(emptyList(), excerptSpans(""))
     }
+
+    private fun titled(id: String, title: String) =
+        EngineChatSummary(sessionId = id, title = title, lastActivityMillis = 1, running = false)
+
+    private val drawn = listOf(titled("energie", "Énergie"), titled("cuisine", "Cuisine"))
+
+    @Test
+    fun blankQueryShowsEveryRow() {
+        assertEquals(drawn, shownForSearch(drawn, "", search = null))
+        assertEquals(drawn, shownForSearch(drawn, "  ", search = EngineChatsState(chats = emptyList())))
+    }
+
+    @Test
+    fun whileTheEngineSearchesTheDrawnRowsAreFilteredAccentsFolded() {
+        val previous = listOf(titled("old", "Ancienne réponse"))
+        val loading = EngineChatsState(chats = previous, loading = true)
+
+        assertEquals(listOf(drawn[0]), shownForSearch(drawn, "energie", loading))
+    }
+
+    @Test
+    fun afterAFailedSearchTheDrawnRowsAreFilteredHere() {
+        val failed = EngineChatsState(chats = emptyList(), failed = true)
+
+        assertEquals(listOf(drawn[1]), shownForSearch(drawn, "cuis", failed))
+    }
+
+    @Test
+    fun aCompleteSearchShowsTheEnginesResultsEvenOffTheTitle() {
+        val found = titled("body", "Devis chaudière")
+        val complete = EngineChatsState(chats = listOf(found))
+
+        assertEquals(listOf(found), shownForSearch(drawn, "energie", complete))
+    }
 }

@@ -449,7 +449,7 @@ class EngineShellViewModel(
     /**
      * Signs out (D-077): the portal's tokens and the web view's cookies ([PortalSignOut], as the
      * D-076 logout did), then this device's chat caches — which session was a chat, what was
-     * read. The addresses stay: they are not a secret, and the next sign-in starts
+     * read, and the share waiting for its conversation. The addresses stay: they are not a secret, and the next sign-in starts
      * from them.
      *
      * Non-cancellable: leaving the screen that asked must not leave half a sign-out behind.
@@ -457,6 +457,8 @@ class EngineShellViewModel(
     fun signOut() {
         viewModelScope.launch {
             withContext(NonCancellable) {
+                // A share another app handed in is the signed-out person's: it must not reopen for the next one (S1, 04/12/2026).
+                shareIntake?.dismiss()
                 runCatching { portalSignOut?.onSignedOut(serverUrl = null) }
                     .onFailure { Logger.w(it) { "Portal sign-out failed" } }
                 runCatching { kinds.clear() }.onFailure { Logger.w(it) { "Could not clear the session kinds" } }
