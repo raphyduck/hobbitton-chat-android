@@ -2,6 +2,7 @@ package com.garfiec.librechat.shared.engine
 
 import com.garfiec.librechat.core.data.engine.EngineChatSummary
 import com.garfiec.librechat.core.data.engine.inboxOrder
+import com.garfiec.librechat.core.data.engine.matchesSearch
 import com.garfiec.librechat.core.data.engine.needsAttention
 
 /**
@@ -79,6 +80,17 @@ internal fun searchOrder(chats: List<EngineChatSummary>): List<EngineChatSummary
         compareBy<EngineChatSummary> { it.match?.inTitle == false }
             .thenByDescending { it.lastActivityMillis ?: Long.MIN_VALUE },
     )
+
+/**
+ * What a list shows while [query] is typed: the engine's results once complete and not failed,
+ * else the rows already drawn filtered here, accents folded (21/10/2026).
+ */
+internal fun shownForSearch(chats: List<EngineChatSummary>, query: String, search: EngineChatsState?): List<EngineChatSummary> =
+    when {
+        query.isBlank() -> chats
+        search != null && !search.loading && !search.failed -> search.chats
+        else -> chats.filter { it.title.matchesSearch(query) }
+    }
 
 /** The phone's time zone offset from UTC at [epochMillis], daylight saving included. */
 internal expect fun localUtcOffsetMillis(epochMillis: Long): Long

@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.garfiec.librechat.core.data.engine.EngineChatSummary
 import com.garfiec.librechat.core.data.engine.SearchMatch
-import com.garfiec.librechat.core.data.engine.matchesSearch
 import com.garfiec.librechat.core.ui.input.ChatInputDefaults
 import com.garfiec.librechat.shared.resources.Res
 import com.garfiec.librechat.shared.resources.engine_age_days
@@ -287,13 +286,7 @@ private fun RecentChats(
     val searching = query.isNotBlank()
     // A search shows what the engine found over every session (21/10/2026); until its answer
     // lands, the rows already drawn are filtered here, accents folded the same way.
-    val shown = remember(state.chats, query, search) {
-        when {
-            !searching -> state.chats
-            search != null && !search.loading && !search.failed -> search.chats
-            else -> state.chats.filter { it.title.matchesSearch(query) }
-        }
-    }
+    val shown = remember(state.chats, query, search) { shownForSearch(state.chats, query, search) }
     val groups = remember(shown, now, searching) {
         if (searching) groupSearch(shown) else groupRecent(shown, now, ::localUtcOffsetMillis)
     }
