@@ -7,19 +7,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A discreet mission's runs stay out of the conversation lists, failed or not (20/10/2026). */
+/**
+ * A discreet mission's runs stay out of the conversation lists, failed or not (20/10/2026), by
+ * session: the flag is each run's own (04/12/2026), so a deleted mission's runs stay out.
+ */
 class DiscreetRunsTest {
-    private val discreet = setOf("traiter-les-non-lus")
+    private val discreet = setOf("ses_guet")
 
     @Test
-    fun `a discreet mission's run is hidden, failed or not`() {
-        assertTrue(runHidden("traiter-les-non-lus", discreet))
+    fun `a discreet run is hidden, whatever its mission became`() {
+        assertTrue(runHidden("ses_guet", discreet))
     }
 
     @Test
-    fun `every other mission's run and every conversation shows`() {
-        assertFalse(runHidden("brief-crypto", discreet))
-        assertFalse(runHidden(null, discreet))
+    fun `every other run and every conversation shows`() {
+        assertFalse(runHidden("ses_brief", discreet))
+        assertFalse(runHidden("ses_chat", emptySet()))
     }
 
     @Test

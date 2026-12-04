@@ -162,7 +162,7 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   that announced it goes, and a deleted conversation on screen gives way to a blank one first. A
   refusal keeps the row and says so. The share sheet's rows have no long press.
   A **discreet** mission (Raphaël's rule, 19/10/2026: the guet's lots crowded both lists) keeps its
-  runs out of both, failed or not (`runHidden`, the scheduler's `discrete` on each mission, read off the missions themselves since 03/11/2026 and no longer off the last 200 runs, whose window left the lots of 31/10 showing as unread sessions; Raphaël: the flag decides, never the title alone; Raphaël,
+  runs out of both, failed or not (`runHidden`, the scheduler's `discrete`; since 04/12/2026 each run carries it, set as it starts and changed with its mission's, and the lists read every such session through `sessions_discretes`, `SchedulerApi.discreetSessions`: Raphaël, « le drapeau devrait être hérité pour chaque session », a deleted mission's runs had all come back into the lists while the flag was read off the missions, from 03/11 to 04/12/2026; never off the last 200 runs alone, whose window left the lots of 31/10 showing as unread sessions; Raphaël: the flag decides, never the title alone; Raphaël,
   20/10/2026: the failing runs filled the drawer; a failure shows on its row under Programmées); its history stays under Programmées, whose actions sheet hides or shows it
   (`modifier(discrete=…)`).
 - **A new chat greets** (lot 2, 10/10/2026): « Bonjour, <prénom>. » in the serif, the first name

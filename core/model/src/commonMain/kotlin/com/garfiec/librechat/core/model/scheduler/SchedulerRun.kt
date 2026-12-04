@@ -12,8 +12,10 @@ import kotlinx.serialization.Serializable
  * recorded before the scheduler kept it. It decides whether the run's conversation counts as
  * unread: a mission run every half hour that finds nothing must not crowd the inbox.
  *
- * [discreet] (19/10/2026): its mission keeps its runs out of the conversation lists (a background
- * mission, which speaks through a report or a decision conversation); only a failed run shows.
+ * [discreet] (19/10/2026): the run stays out of the conversation lists (its mission is a background
+ * one, which speaks through a report or a decision conversation). Since 04/12/2026 the flag is the
+ * run's own, kept when its mission is deleted; the lists read every such session through
+ * `SchedulerApi.discreetSessions`.
  *
  * [inConversation] (26/10/2026): the run was played inside a conversation of the app, a reminder
  * set from it (19/10/2026) or a relance posing its decision in its own conversation (kit #147),

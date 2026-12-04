@@ -37,6 +37,7 @@ class EngineChatSessionTest {
     private var runsJson = "[]"
     private var serverReadsJson = "{}"
     private var contentHitsJson = "[]"
+    private var discreetSessionsJson = "[]"
 
     /** The questions the engine waits on (`GET /question`). */
     private var questionsJson = "[]"
@@ -71,6 +72,7 @@ class EngineChatSessionTest {
                     "\"historique\"" in text -> toolFrame(runsJson)
                     "\"conversations_lues\"" in text -> toolFrame(serverReadsJson)
                     "\"chercher_conversations\"" in text -> toolFrame(contentHitsJson)
+                    "\"sessions_discretes\"" in text -> toolFrame(discreetSessionsJson)
                     "\"marquer_lue\"" in text -> toolFrame("""{"session":"ses_reply","lue_jusqu_a":600}""")
                     else -> catalogueFrame()
                 }
@@ -273,6 +275,23 @@ class EngineChatSessionTest {
         val chats = testMissionRepository(engine(), kinds = kinds).recentChats(ChatScope.ALL)
 
         assertEquals(setOf("ses_asks"), chats.filter { it.awaitingAnswer }.map { it.sessionId }.toSet())
+    }
+
+    @Test
+    fun `a discreet run stays out of the lists once its mission is deleted`() = runTest {
+        // 04/12/2026, Raphaël: the flag is each run's own. Read off the missions, a deleted
+        // mission's runs all came back into the lists.
+        sessionsJson = """[
+            {"id":"ses_here","title":"Une conversation d'ici","time":{"updated":400}},
+            {"id":"ses_guet","title":"veille-depot-btc-amina — 2026-12-03T06:30+0100","time":{"updated":300}},
+            {"id":"ses_run","title":"veille — 2026-09-23T06:30+0200","time":{"updated":200}}
+        ]"""
+        discreetSessionsJson = """["ses_guet"]"""
+        val kinds = InMemorySessionKinds(mapOf("ses_here" to EngineSessionKind.CHAT))
+
+        val chats = testMissionRepository(engine(), kinds = kinds).recentChats(scope = ChatScope.ALL)
+
+        assertEquals<List<String>>(listOf("ses_here", "ses_run"), chats.map { it.sessionId })
     }
 
     @Test

@@ -148,6 +148,20 @@ class SchedulerApi(
     }
 
     /**
+     * The sessions the conversation lists leave out (04/12/2026, Raphaël's rule): the runs of a
+     * discreet mission, of any age, even once the mission is deleted. The flag is each run's own,
+     * set when it starts from its mission's and changed with the mission's. A JSON list of session
+     * ids; a failure is raised like [runs]'.
+     */
+    suspend fun discreetSessions(): Set<String> {
+        val payload = callTool("sessions_discretes", null)
+        payload.asJsonObjectOrNull()?.get("erreur")?.let { reason ->
+            throw EngineHttpException(HTTP_OK, "sessions_discretes", reason.asStringOrNull() ?: reason.toString())
+        }
+        return decodeTool<List<String>>("sessions_discretes", payload).toSet()
+    }
+
+    /**
      * The sessions whose title or messages hold every word of [text] (14/11/2026), the scheduler's
      * full-text index over every conversation, scheduled runs included, latest activity first.
      * A failure is raised like [pausedSessions]'.
