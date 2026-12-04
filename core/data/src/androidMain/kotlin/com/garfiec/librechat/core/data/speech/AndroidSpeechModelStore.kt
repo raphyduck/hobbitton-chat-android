@@ -7,19 +7,19 @@ import android.os.Build
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.hexDigest
-import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.security.MessageDigest
 
 /**
  * The pause between two reads of the DownloadManager: a second while someone watches the state,
@@ -42,7 +42,7 @@ internal suspend fun awaitNextPoll(watchers: StateFlow<Int>, watchedMs: Long = 1
  * before), so a download the app was killed during is
  * followed again at the next start. The state is read off the DownloadManager every second while a
  * download runs while its state is watched, every 30 s otherwise (E1, 19/11/2026), on the app's IO
- * threads.
+ * threads. The ids are written again after each file is queued, so a kill mid-download loses at most one.
  */
 class AndroidSpeechModelStore(context: Context, override val model: SpeechModel) : SpeechModelStore {
     private val app = context.applicationContext
@@ -63,8 +63,9 @@ class AndroidSpeechModelStore(context: Context, override val model: SpeechModel)
 
     init {
         scope.launch {
+            val ready = readyPaths()
             _state.value = when {
-                readyPaths() != null -> SpeechModelState.Ready(checkNotNull(readyPaths()))
+                ready != null -> SpeechModelState.Ready(ready)
                 downloadIds().isNotEmpty() -> SpeechModelState.Downloading(0, model.totalBytes).also { followDownload() }
                 else -> SpeechModelState.Absent
             }
@@ -79,7 +80,8 @@ class AndroidSpeechModelStore(context: Context, override val model: SpeechModel)
             dir.mkdirs()
             dir.listFiles()?.forEach { it.delete() }
             if (dir.usableSpace < model.totalBytes + SPACE_MARGIN_BYTES) return@launch fail(SpeechModelFailure.STORAGE)
-            val ids = model.files.map { file ->
+            val ids = mutableListOf<Long>()
+            model.files.forEach { file ->
                 val request = DownloadManager.Request(Uri.parse(file.url))
                     .setTitle("$DOWNLOAD_TITLE · ${model.name}")
                     .setDescription(file.name)
@@ -87,9 +89,12 @@ class AndroidSpeechModelStore(context: Context, override val model: SpeechModel)
                     .setAllowedOverMetered(false)
                     .setAllowedOverRoaming(false)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                manager.enqueue(request)
+                ids += manager.enqueue(request)
+                // Saved after each file: a process killed mid-loop leaves at most one untracked download.
+                if (!prefs.edit().putString(idsKey, ids.joinToString(",")).commit()) {
+                    Logger.w(tag = TAG) { "Speech model ${model.name}: download ids not saved" }
+                }
             }
-            prefs.edit().putString(idsKey, ids.joinToString(",")).apply()
             Logger.i(tag = TAG) { "Speech model ${model.name}: download started (${model.totalBytes} bytes)" }
             _state.value = SpeechModelState.Downloading(0, model.totalBytes)
             followDownload()

@@ -271,7 +271,7 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   `OfflineRecognizer` (punctuated, capitalised) and handed to the composer, the stretch still spoken
   decoded every 1,2 s for the line under the box; the model stays loaded three idle minutes
   (`ParakeetEngine`). Without it, Android's recognizer as above. sherpa-onnx 2.0.1 is the AAR of
-  its GitHub release (an `ivy` repository in `settings.gradle.kts`), its classes kept from R8
+  its GitHub release (an `ivy` repository in `settings.gradle.kts`), its SHA-256 pinned in `gradle/verification-metadata.xml` (S3, 19/11/2026: the one artifact the build checks, every other trusted; a new version of the AAR needs its digest there or the build fails), its classes kept from R8
   (`proguard-rules.pro`), its 32-bit libraries left out of the APK: a 32-bit phone is not offered
   the model (`SpeechModelStore.supported`).
   **Two models to choose from** (20/11/2026, Raphaël: Parakeet « mélange anglais et français
@@ -319,7 +319,7 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   `Conversation(id)`) and opens that conversation as the root. The view model whose session matches
   the target takes it once (`ShareIntake.takeFor`, collected in `MissionChatViewModel`'s init) into
   the composer, attachments and text under what was typed, never sent on its own; dismissing the
-  sheet drops the share. The lock stands in front: the sheet shows once unlocked.
+  sheet, or signing out, drops the share. The lock stands in front: the sheet shows once unlocked.
 - **Questions from the agent** (OpenCode's `question` tool, 03/10/2026): the engine announces one on
   the feed (`question.asked`) and blocks the turn until `POST /question/{id}/reply` or `/reject`.
   The conversation shows it as a form in place of the composer (`MissionQuestionForm`, options,
