@@ -23,7 +23,7 @@ class EngineEventParserTest {
             """{"id":"evt_1","type":"message.updated","properties":{"sessionID":"ses_1","info":{"id":"msg_u","role":"user","sessionID":"ses_1","agent":"build"}}}""",
         )
         assertEquals("ses_1", parsed?.sessionId)
-        assertEquals(EngineStreamEvent.MessageStarted("msg_u", "user"), parsed?.event)
+        assertEquals(EngineStreamEvent.MessageStarted("msg_u", "user", agent = "build"), parsed?.event)
     }
 
     @Test

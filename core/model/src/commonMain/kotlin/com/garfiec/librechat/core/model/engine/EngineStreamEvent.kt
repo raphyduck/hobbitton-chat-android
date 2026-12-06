@@ -53,6 +53,12 @@ sealed interface EngineStreamEvent {
          * tariff, null on a user message.
          */
         val cost: Double? = null,
+        /**
+         * The engine's agent that wrote the message (06/12/2026): `chat` in a conversation, the
+         * sub-agent's name in a delegation's session (`architecte`, `codeur`, `navigateur`…), which
+         * is the ROLE the model held there. Null on a user message or an engine that names none.
+         */
+        val agent: String? = null,
     ) : EngineStreamEvent
 
     /**
@@ -139,6 +145,7 @@ fun engineHistoryEvents(messages: List<EngineMessage>): List<EngineStreamEvent> 
                     tokens = message.info.tokens,
                     summary = message.info.summary == true,
                     cost = message.info.cost,
+                    agent = message.info.agent ?: message.info.mode,
                 ),
             )
             message.parts.forEachIndexed { index, part ->

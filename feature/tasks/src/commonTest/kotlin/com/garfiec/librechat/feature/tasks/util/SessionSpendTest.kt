@@ -29,9 +29,16 @@ class SessionSpendTest {
     private val flash = EngineModelRef("hobbitton-chat", "deepseek-flash")
     private val fable = EngineModelRef("hobbitton-chat", "claude-fable-5-1")
 
-    private fun step(id: String, model: EngineModelRef?, tokens: EngineTokens? = null, cost: Double? = null, tools: Int = 0) =
+    private fun step(
+        id: String,
+        model: EngineModelRef?,
+        tokens: EngineTokens? = null,
+        cost: Double? = null,
+        tools: Int = 0,
+        agent: String? = null,
+    ) =
         buildList<EngineStreamEvent> {
-            add(EngineStreamEvent.MessageStarted(id, "assistant", model = model, tokens = tokens, cost = cost))
+            add(EngineStreamEvent.MessageStarted(id, "assistant", model = model, tokens = tokens, cost = cost, agent = agent))
             repeat(tools) { n -> add(EngineStreamEvent.PartUpdated(id, "$id-t$n", EnginePartSnapshot(type = "tool", tool = "x"))) }
         }
 
@@ -67,6 +74,34 @@ class SessionSpendTest {
         assertEquals(43, spend.tools)
         assertEquals(0.3854, spend.total!!, 1e-9)
         assertFalse(spend.estimated)
+    }
+
+    @Test
+    fun aLineGoesUnderTheRoleTheModelHeldInTheSession() {
+        // 06/12/2026, Raphaël's capture of a development session opened on 13/11: every line under
+        // « other », and the day's table would have put Opus the architect under « penseur » and
+        // Kimi, the coder of the time, under « navigateur ».
+        val kimi = EngineModelRef("hobbitton-chat", "kimi-k2.7-code")
+        val parent = step("m1", flash, cost = 0.01, agent = "developpement")
+        val plan = step("a1", opus, cost = 1.0, agent = "architecte")
+        val code = step("k1", kimi, cost = 7.0, agent = "codeur")
+        val advice = step("p1", opus, cost = 0.2, agent = "penseur")
+
+        for (table in listOf(roles, PlatformRoles.NONE)) {
+            val lines = sessionSpend(parent, listOf(plan, code, advice), table, ModelPrices.NONE).lines
+            val held = lines.filter { it.role != null && it.modelId != "deepseek-flash" }
+            assertEquals(
+                listOf(
+                    PlatformRoles.THINKER to "claude-opus-5-5",
+                    PlatformRoles.ARCHITECT to "claude-opus-5-5",
+                    PlatformRoles.CODER to "kimi-k2.7-code",
+                ),
+                held.map { it.role to it.modelId },
+            )
+        }
+        // The session's own agent names no role: the table says who leads, « other » without one.
+        assertEquals(PlatformRoles.SCOUT, sessionSpend(parent, emptyList(), roles, ModelPrices.NONE).lines.single().role)
+        assertNull(sessionSpend(parent, emptyList(), PlatformRoles.NONE, ModelPrices.NONE).lines.single().role)
     }
 
     @Test
