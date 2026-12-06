@@ -65,6 +65,7 @@ class EngineEventParser(private val json: Json) {
                     },
                     summary = (info["summary"] as? JsonPrimitive)?.content == "true",
                     cost = (info["cost"] as? JsonPrimitive)?.content?.toDoubleOrNull(),
+                    agent = info.str("agent") ?: info.str("mode"),
                 )
             } else {
                 null

@@ -109,6 +109,8 @@ data class EngineMessageInfo(
     val role: String,
     val time: EngineTime? = null,
     val agent: String? = null,
+    /** The agent's name on an assistant message of an engine that predates `agent`. */
+    val mode: String? = null,
     val tokens: EngineTokens? = null,
     val cost: Double? = null,
     /**

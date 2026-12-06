@@ -52,6 +52,19 @@ data class PlatformRoles(
         return naming.firstOrNull { inService(it)?.equals(modelId, ignoreCase = true) == true } ?: naming.firstOrNull()
     }
 
+    /**
+     * The role a model HELD in a session (06/12/2026, Raphaël's capture: a development session's
+     * spend sheet read the roles off the day's table, Opus the architect would have gone under
+     * « penseur », Kimi the coder of 13/11 under « navigateur »). A sub-agent's session runs on an
+     * engine agent named after its role: that name decides, whatever the table says today and even
+     * without a table. Any other agent (`chat`, a mission's, a development session's) is led by
+     * whoever the table names for the model, [roleOf].
+     */
+    fun roleHeld(agent: String?, modelId: String): String? {
+        val named = agent?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        return named?.takeIf { it in ORDER || it in roles } ?: roleOf(modelId)
+    }
+
     /** The roles in the order the screen lists them: the pilot first, then the rest of the table. */
     val ordered: List<String> get() = (ORDER + roles.keys).distinct().filter { it in roles }
 

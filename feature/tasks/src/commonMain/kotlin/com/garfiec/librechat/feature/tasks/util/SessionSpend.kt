@@ -55,8 +55,11 @@ data class SessionSpend(
  * One assistant message is one model call, charged by the engine ([EngineStreamEvent.MessageStarted.cost])
  * when its model carries a tariff; a zero or missing figure falls back to the tokens priced at the
  * gateway's table ([ModelPrices]), marked estimated, and stays null when the table does not know
- * the model either. Tool calls are the message's tool parts. Lines come out in the roles' reading
- * order ([PlatformRoles.ordered]), unknown roles last, the dearest model first within a role.
+ * the model either. Tool calls are the message's tool parts. A line is a model under the role it
+ * HELD in the session ([PlatformRoles.roleHeld], 06/12/2026: the agent that wrote the message, so a
+ * model that held two roles has two lines). Lines come out in the roles' reading order
+ * ([PlatformRoles.ORDER], with or without the server's table), unknown roles last, the dearest
+ * model first within a role.
  */
 fun sessionSpend(
     parent: List<EngineStreamEvent>,
@@ -66,13 +69,13 @@ fun sessionSpend(
 ): SessionSpend {
     val calls = (listOf(parent) + children).flatMap { it.modelCalls() }
     val lines = calls
-        .groupBy { it.model.modelId.lowercase() }
-        .map { (_, group) ->
+        .groupBy { roles.roleHeld(it.agent, it.model.modelId) to it.model.modelId.lowercase() }
+        .map { (key, group) ->
             val modelId = group.first().model.modelId
             val price = prices.byModel[modelId.lowercase()]
             val priced = group.map { call -> call.cost(price) }
             SpendLine(
-                role = roles.roleOf(modelId),
+                role = key.first,
                 modelId = modelId,
                 calls = group.size,
                 tools = group.sumOf { it.tools },
@@ -81,7 +84,7 @@ fun sessionSpend(
                 estimated = priced.any { it.second },
             )
         }
-    val order = roles.ordered
+    val order = (PlatformRoles.ORDER + roles.roles.keys).distinct()
     val sorted = lines.sortedWith(
         compareBy<SpendLine> { line -> line.role?.let { order.indexOf(it).takeIf { i -> i >= 0 } } ?: order.size }
             .thenByDescending { it.cost ?: -1.0 }
@@ -90,7 +93,13 @@ fun sessionSpend(
     return SessionSpend(lines = sorted, children = children.size)
 }
 
-private class ModelCall(val model: EngineModelRef, val tokens: EngineTokens, val engineCost: Double?, val tools: Int) {
+private class ModelCall(
+    val model: EngineModelRef,
+    val tokens: EngineTokens,
+    val engineCost: Double?,
+    val tools: Int,
+    val agent: String?,
+) {
     /** The engine's figure when it has one, else the estimate: (dollars or null, estimated). */
     fun cost(price: ModelPrice?): Pair<Double?, Boolean> {
         val charged = engineCost?.takeIf { it > 0.0 }
@@ -118,6 +127,7 @@ private fun List<EngineStreamEvent>.modelCalls(): List<ModelCall> {
             tokens = event.tokens ?: EngineTokens(),
             engineCost = event.cost,
             tools = tools[event.messageId]?.size ?: 0,
+            agent = event.agent,
         )
     }
 }
