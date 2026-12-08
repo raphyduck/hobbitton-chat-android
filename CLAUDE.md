@@ -330,6 +330,8 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   conversation it asked about): a chevron reduces it to one bar in the composer's place, the
   transcript takes the room, a tap on the bar reopens it with its draft (`collapsed`, kept per
   question id with `rememberSaveable`; a new question opens unfolded). Nothing is said to the engine.
+  The question, option labels and descriptions are rendered as message prose (`MissionMarkdown`, 08/12/2026): a URL
+  in them opens on touch, through the app's `SafeUriHandler`; the reply still carries the raw labels.
 - **Sound and notifications** (Settings → Notifications, on by default): a question chimes when its
   conversation is on screen and is notified otherwise (`EngineAttentionWatcher`, run by the shell
   over the global feed, every session); a reply the screen saw start is notified when it ends out

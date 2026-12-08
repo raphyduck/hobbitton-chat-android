@@ -57,6 +57,7 @@ import com.garfiec.librechat.core.model.engine.EngineQuestionInfo
 import com.garfiec.librechat.core.model.engine.EngineQuestionRequest
 import com.garfiec.librechat.core.ui.input.ChatInputDefaults
 import com.garfiec.librechat.core.ui.input.ChatInputField
+import com.garfiec.librechat.feature.tasks.components.MissionMarkdown
 import com.garfiec.librechat.feature.tasks.resources.Res
 import com.garfiec.librechat.feature.tasks.resources.tasks_question_collapse
 import com.garfiec.librechat.feature.tasks.resources.tasks_question_dismiss
@@ -87,6 +88,9 @@ import org.jetbrains.compose.resources.stringResource
  * reduces it to one bar at the bottom, the transcript takes the room, and a tap on the bar brings
  * the question back with its draft intact. The question itself is untouched: it still waits, and
  * the agent is told nothing.
+ *
+ * The question and its options are the model's prose and are rendered as a message is
+ * (`MissionMarkdown`): a link in them opens on touch.
  */
 @Composable
 internal fun MissionQuestionForm(
@@ -268,7 +272,9 @@ private fun QuestionBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(text = question.question, style = MaterialTheme.typography.titleMedium)
+        // The question is the model's prose: rendered as a message is, so a link in it opens (08/12/2026,
+        // a TrueLayer payment URL shown as dead text).
+        MissionMarkdown(text = question.question, modifier = Modifier.testTag("mission_question_text"))
         if (question.multiple) {
             Text(
                 text = stringResource(Res.string.tasks_question_pick_several),
@@ -341,12 +347,14 @@ private fun OptionRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            // Rendered as message prose so a URL opens on touch; a touch anywhere else still picks the row
+            // (a link consumes only its own span). The label sent back stays the raw `option.label`.
+            MissionMarkdown(text = label, fontScale = OPTION_LABEL_SCALE)
             if (description.isNotBlank()) {
-                Text(
+                MissionMarkdown(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontScale = OPTION_DESCRIPTION_SCALE,
                 )
             }
         }
@@ -362,5 +370,9 @@ private fun OptionRow(
 }
 
 private val FORM_MAX_HEIGHT = 360.dp
+
+/** The markdown theme's body is bodyLarge (16 sp): these bring it to bodyMedium (14) and bodySmall (12). */
+private const val OPTION_LABEL_SCALE = 0.875f
+private const val OPTION_DESCRIPTION_SCALE = 0.75f
 private val SheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 private val OptionShape = RoundedCornerShape(12.dp)
