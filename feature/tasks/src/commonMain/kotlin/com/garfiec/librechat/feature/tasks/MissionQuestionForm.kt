@@ -370,6 +370,7 @@ private fun OptionRow(
 }
 
 private val FORM_MAX_HEIGHT = 360.dp
+
 /** The markdown theme's body is bodyLarge (16 sp): these bring it to bodyMedium (14) and bodySmall (12). */
 private const val OPTION_LABEL_SCALE = 0.875f
 private const val OPTION_DESCRIPTION_SCALE = 0.75f
