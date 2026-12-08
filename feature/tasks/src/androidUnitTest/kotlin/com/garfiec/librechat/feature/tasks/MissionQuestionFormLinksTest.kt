@@ -3,13 +3,11 @@ package com.garfiec.librechat.feature.tasks
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodes
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import com.garfiec.librechat.core.model.engine.EngineQuestionInfo
 import com.garfiec.librechat.core.model.engine.EngineQuestionOption
 import com.garfiec.librechat.core.model.engine.EngineQuestionRequest
@@ -48,7 +46,8 @@ class MissionQuestionFormLinksTest {
     @Test
     fun aUrlInTheQuestionOpensTheBrowser() {
         show()
-        textContaining("https://pay.truelayer.test/abc").performClick()
+        rule.onNode(hasText("https://pay.truelayer.test/abc", substring = true), useUnmergedTree = true)
+            .performFirstLinkClick()
         assertEquals(listOf("https://pay.truelayer.test/abc?x=1"), opened)
         assertEquals(emptyList<Pair<Int, String>>(), picks)
     }
@@ -56,7 +55,8 @@ class MissionQuestionFormLinksTest {
     @Test
     fun aUrlInAnOptionDescriptionOpensTheBrowserWithoutPicking() {
         show()
-        textContaining("https://pay.truelayer.test/backup").performClick()
+        rule.onNode(hasText("https://pay.truelayer.test/backup", substring = true), useUnmergedTree = true)
+            .performFirstLinkClick()
         assertEquals(listOf("https://pay.truelayer.test/backup"), opened)
         assertEquals(emptyList<Pair<Int, String>>(), picks)
     }
@@ -69,14 +69,6 @@ class MissionQuestionFormLinksTest {
         assertEquals(listOf(0 to "Pas encore", 0 to "Payé"), picks)
         assertEquals(emptyList<String>(), opened)
     }
-
-    /** The first node whose text contains [fragment], unmerged so a link inside it is reachable. */
-    private fun textContaining(fragment: String) = rule.onAllNodes(
-        SemanticsMatcher("text contains $fragment") { node ->
-            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains(fragment) } == true
-        },
-        useUnmergedTree = true,
-    ).onFirst()
 
     private fun show() {
         rule.setContent {
