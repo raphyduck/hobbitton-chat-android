@@ -396,9 +396,9 @@ private val QUESTION = BASE.copy(
                 questions = listOf(
                     EngineQuestionInfo(
                         header = "Réponse à Marc",
-                        question = "Sur quel ton répondre à Marc ?",
+                        question = "Sur quel ton répondre à Marc ? Le guide : https://example.com/ton",
                         options = listOf(
-                            EngineQuestionOption("Amical", "Tutoiement, comme d'habitude"),
+                            EngineQuestionOption("Amical", "Tutoiement, comme d'habitude : https://example.com/amical"),
                             EngineQuestionOption("Neutre", "Vouvoiement, bref"),
                         ),
                     ),
