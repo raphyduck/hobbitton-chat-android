@@ -69,7 +69,7 @@ class RelaisService : Service() {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(RelayProtocol.HEARTBEAT_S, TimeUnit.SECONDS)
         .build()
-    private val flows = RelayFlows(scope)
+    private val flows = RelayFlows(scope, applicationContext)
     private var socket: WebSocket? = null
     private var session: Job? = null
     private var deadlineMs: Long = 0L
