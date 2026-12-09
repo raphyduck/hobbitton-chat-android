@@ -33,16 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run lint
-        run: |
-          set -o pipefail
-          ./gradlew detekt :app:lint --continue 2>&1 | tee /tmp/gradle-lint.log
-
-      - name: Gradle failure details
-        if: failure()
-        run: |
-          grep -nE "\.kt:[0-9]+|\.xml:[0-9]+|\[[A-Za-z]+\]$|Lint found|e: |What went wrong|Execution failed" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew detekt :app:lint --continue
 
       - name: Upload detekt SARIF
         if: always() && hashFiles('build/reports/detekt/merged.sarif') != ''
@@ -77,16 +68,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run tests
-        run: |
-          set -o pipefail
-          ./gradlew test 2>&1 | tee /tmp/gradle-test.log
-
-      - name: Gradle failure details
-        if: failure()
-        run: |
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|FAILED$|Caused by:" /tmp/gradle-test.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew test
 
       - name: Upload test results
         if: always()
@@ -123,16 +105,7 @@ jobs:
           PLATFORM_ENGINE_URL: ${{ vars.PLATFORM_ENGINE_URL }}
           PLATFORM_SCHEDULER_URL: ${{ vars.PLATFORM_SCHEDULER_URL }}
           PLATFORM_PORTAL_URL: ${{ vars.PLATFORM_PORTAL_URL }}
-        run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug 2>&1 | tee /tmp/gradle-android.log
-
-      - name: Gradle failure details
-        if: failure()
-        run: |
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|FAILED$|Caused by:" /tmp/gradle-android.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew :app:assembleDebug
 
       - name: Upload debug APK
         id: upload_apk
