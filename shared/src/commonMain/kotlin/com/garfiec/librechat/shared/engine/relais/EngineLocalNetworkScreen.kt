@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -45,9 +46,9 @@ import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * The phone's local relay (09/12/2026): its state, what it lets through, the networks the person
- * trusts, and the last thing done with it. Opened from Settings, « Réseau local ».
+ * trusts, and the last thing done with it. Opened from Settings, « Réseau local ». The ViewModel
+ * is read here; the drawing is in [EngineLocalNetworkContent], which the captures render directly.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EngineLocalNetworkScreen(
     onClose: () -> Unit,
@@ -58,7 +59,47 @@ fun EngineLocalNetworkScreen(
     val pending by viewModel.pending.collectAsState()
     val trusted by viewModel.trusted.collectAsState()
     val lastAction by viewModel.lastAction.collectAsState()
+    EngineLocalNetworkContent(
+        state = state,
+        pending = pending,
+        trusted = trusted,
+        lastAction = lastAction,
+        canTrustCurrentNetwork = viewModel.canTrustCurrentNetwork,
+        onClose = onClose,
+        actions = LocalNetworkActions(
+            allow = viewModel::allow,
+            close = viewModel::close,
+            refuse = viewModel::refuse,
+            answerPending = viewModel::answerPending,
+            trustCurrentNetwork = viewModel::addCurrentNetwork,
+        ),
+        modifier = modifier,
+    )
+}
 
+/** What the person can do on the screen, as plain callbacks: the screen itself holds no state. */
+@Stable
+data class LocalNetworkActions(
+    val allow: (Int) -> Unit,
+    val close: () -> Unit,
+    val refuse: () -> Unit,
+    val answerPending: (Boolean) -> Unit,
+    val trustCurrentNetwork: () -> Unit,
+)
+
+/** The relay screen drawn from its values alone (no ViewModel): the screen above and the captures use it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EngineLocalNetworkContent(
+    state: LocalRelayState,
+    pending: PendingDemand?,
+    trusted: Set<String>,
+    lastAction: String?,
+    canTrustCurrentNetwork: Boolean,
+    onClose: () -> Unit,
+    actions: LocalNetworkActions,
+    modifier: Modifier = Modifier,
+) {
     Scaffold(
         modifier = modifier.testTag("relay-screen"),
         topBar = {
@@ -81,10 +122,10 @@ fun EngineLocalNetworkScreen(
                     Text(stringResource(Res.string.engine_relay_pending, demand.demandeur, demand.motif))
                     Text(stringResource(Res.string.engine_relay_duration, demand.minutes))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { viewModel.answerPending(allow = true) }) {
+                        Button(onClick = { actions.answerPending(true) }) {
                             Text(stringResource(Res.string.engine_relay_allow))
                         }
-                        OutlinedButton(onClick = { viewModel.refuse() }) {
+                        OutlinedButton(onClick = { actions.refuse() }) {
                             Text(stringResource(Res.string.engine_relay_refuse))
                         }
                     }
@@ -96,7 +137,7 @@ fun EngineLocalNetworkScreen(
                     Text(stringResource(Res.string.engine_relay_closed), modifier = Modifier.testTag("relay-state"))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         RelayProtocol.DURATIONS.forEach { minutes ->
-                            OutlinedButton(onClick = { viewModel.allow(minutes) }) { Text("$minutes min") }
+                            OutlinedButton(onClick = { actions.allow(minutes) }) { Text("$minutes min") }
                         }
                     }
                 }
@@ -106,7 +147,7 @@ fun EngineLocalNetworkScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.testTag("relay-state"),
                     )
-                    OutlinedButton(onClick = { viewModel.close() }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { actions.close() }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(Res.string.engine_relay_close))
                     }
                 }
@@ -117,10 +158,10 @@ fun EngineLocalNetworkScreen(
             if (trusted.isEmpty()) {
                 Text(stringResource(Res.string.engine_relay_trusted_none))
             } else {
-                trusted.forEach { entry -> Text(entry) }
+                trusted.forEach { entry -> Text(entry.substringAfter(':')) }
             }
-            if (viewModel.canTrustCurrentNetwork) {
-                OutlinedButton(onClick = { viewModel.addCurrentNetwork() }) {
+            if (canTrustCurrentNetwork) {
+                OutlinedButton(onClick = { actions.trustCurrentNetwork() }) {
                     Text(stringResource(Res.string.engine_relay_trusted_add))
                 }
             }
