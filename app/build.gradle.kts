@@ -74,6 +74,8 @@ dependencies {
     implementation(libs.bundles.lifecycle)
     implementation(libs.coil3.compose)
     implementation(libs.coil3.network.ktor)
+    // The local relay (09/12/2026): its WebSocket runs on OkHttp, which this brings in (okhttp3 5.3.2).
+    implementation(libs.ktor.client.okhttp)
     implementation(libs.kermit)
 
     debugImplementation(libs.leakcanary)
