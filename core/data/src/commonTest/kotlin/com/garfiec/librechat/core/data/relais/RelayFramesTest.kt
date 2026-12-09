@@ -93,7 +93,6 @@ class RelayFramesTest {
         assertTrue(tcpCloseFrame(4, "distant").contains("\"t\":\"tcp_close\""))
         assertTrue(flowControlFrame(pause = true, flux = 4).contains("\"t\":\"pause\""))
         assertTrue(flowControlFrame(pause = false, flux = 4).contains("\"t\":\"reprise\""))
-        assertTrue(wifiFrame(buildJsonObject { put("ssid", "x") }).contains("\"t\":\"wifi\""))
     }
 
 
@@ -137,8 +136,4 @@ class RelayFramesTest {
         assertTrue(hello.contains("\"wifi\":{}"))
     }
 
-    @Test
-    fun `the dns array is a json array of strings`() {
-        assertEquals("[\"192.168.1.1\",\"1.1.1.1\"]", dnsArray(listOf("192.168.1.1", "1.1.1.1")).toString())
-    }
 }

@@ -1,12 +1,10 @@
 package com.garfiec.librechat.core.data.relais
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -139,20 +137,10 @@ fun flowControlFrame(pause: Boolean, flux: Int): String = relayJson.encodeToStri
     },
 )
 
-/** `{"t":"wifi","wifi":{…}}`: the phone's network changed. */
-fun wifiFrame(wifi: JsonObject): String = relayJson.encodeToString(
-    JsonObject.serializer(),
-    buildJsonObject {
-        put("t", "wifi")
-        put("wifi", wifi)
-    },
-)
-
-/** The `dns` array of the wifi block, as a JSON array of strings. */
-fun dnsArray(dns: List<String>): JsonArray = buildJsonArray { dns.forEach { add(JsonPrimitive(it)) } }
-
-private fun JsonObject.string(key: String): String? =
+/** The string value of [key], or null when absent or not a JSON string. Shared by the relay's readers. */
+fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-private fun JsonObject.int(key: String): Int? =
+/** The integer value of [key], or null when absent, a string, or not a number. */
+fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()

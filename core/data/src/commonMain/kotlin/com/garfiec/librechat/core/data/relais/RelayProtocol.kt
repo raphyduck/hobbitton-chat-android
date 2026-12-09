@@ -25,7 +25,6 @@ object RelayProtocol {
     const val SOCKET_PATH = "/relais"
 
     /** The HTTP routes, under the same host and the same `Proxy-Authorization`. */
-    const val DEMANDE_PATH = "/relais/demande"
     const val REFUS_PATH_FORMAT = "/relais/demande/%s/refus"
 
     /** The auth header: the Authelia token, not `Authorization`. */
@@ -57,9 +56,6 @@ object RelayProtocol {
     /** Flow control: `pause` above this many bytes waiting to be written, `reprise` under the low mark. */
     const val PAUSE_HIGH_BYTES = 512 * 1024
     const val RESUME_LOW_BYTES = 128 * 1024
-
-    /** The sender stops on a flow between the two marks; this is the hard ceiling it respects. */
-    const val SENDER_CEILING_BYTES = 1024 * 1024
 
     /** Cap of simultaneous TCP flows through one relay. */
     const val MAX_FLOWS = 32

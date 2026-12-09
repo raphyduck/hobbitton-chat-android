@@ -3,7 +3,7 @@ package com.garfiec.librechat.core.data.relais
 /**
  * The relay's end (contract, « Règles »): the échéance retenue is `min(hello.expire_a,
  * demande.cree_a + duree_min)`, capped at 120 minutes after the hello; a demand that is absent
- * does not count. The server's `bienvenue.expire_a` has the last word: [serverWins] takes it.
+ * does not count.
  *
  * Times are epoch milliseconds, injected so the rule needs no clock.
  */
@@ -22,9 +22,6 @@ object RelayDeadline {
         }
         return minOf(fromDemand, cap)
     }
-
-    /** The échéance the server kept in `bienvenue`, which governs when it is given. */
-    fun serverWins(serverMs: Long): Long = serverMs
 
     /** Whether the relay is still open at [nowMs]: strictly before its échéance. */
     fun isOpen(deadlineMs: Long, nowMs: Long): Boolean = nowMs < deadlineMs

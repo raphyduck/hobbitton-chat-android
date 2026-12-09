@@ -21,7 +21,9 @@ import com.garfiec.librechat.core.data.relais.helloFrame
 import com.garfiec.librechat.core.data.relais.parseServerFrame
 import com.garfiec.librechat.core.data.relais.remainingMinutes
 import com.garfiec.librechat.core.data.relais.repErr
+import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.repOk
+import com.garfiec.librechat.core.data.relais.string
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +34,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -338,7 +338,3 @@ class RelaisService : Service() {
         private const val STOP_REQUEST = 3
     }
 }
-
-private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()

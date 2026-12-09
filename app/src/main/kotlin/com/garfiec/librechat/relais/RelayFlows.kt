@@ -13,14 +13,14 @@ import com.garfiec.librechat.core.data.relais.encodeData
 import com.garfiec.librechat.core.data.relais.flowControlFrame
 import com.garfiec.librechat.core.data.relais.isLanAddress
 import com.garfiec.librechat.core.data.relais.repErr
+import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.repOk
+import com.garfiec.librechat.core.data.relais.string
 import com.garfiec.librechat.core.data.relais.tcpCloseFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.WebSocket
@@ -223,9 +223,3 @@ class RelayFlows(
         const val PAUSE_POLL_MS = 20L
     }
 }
-
-private fun JsonObject.string(key: String): String? =
-    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-private fun JsonObject.int(key: String): Int? =
-    (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()

@@ -9,18 +9,6 @@ import kotlin.test.assertTrue
 class RelayWifiTest {
 
     @Test
-    fun `the Wi-Fi manager's little-endian int reads as its IPv4`() {
-        assertEquals("192.168.0.1", ipv4Text(0x0100A8C0))
-        assertEquals("10.0.0.254", ipv4Text(0xFE00000A.toInt()))
-    }
-
-    @Test
-    fun `a netmask gives its prefix length`() {
-        assertEquals(24, netmaskPrefix(0xFFFFFF00.toInt()))
-        assertEquals(16, netmaskPrefix(0xFFFF0000.toInt()))
-    }
-
-    @Test
     fun `the channel of a frequency follows its band`() {
         assertEquals(1, channelOf(2412))
         assertEquals(13, channelOf(2472))

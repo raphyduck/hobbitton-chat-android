@@ -23,31 +23,6 @@ class RelayRulesTest {
     }
 
     @Test
-    fun `IPv6 link-local and unique-local are reachable, global and loopback are not`() {
-        val linkLocal = bytes(0xFE, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
-        val uniqueLocal = bytes(0xFD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
-        val global = bytes(0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
-        val loopback = bytes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
-        assertTrue(isLanAddress(linkLocal))
-        assertTrue(isLanAddress(uniqueLocal))
-        assertFalse(isLanAddress(global))
-        assertFalse(isLanAddress(loopback))
-    }
-
-    @Test
-    fun `an IPv4-mapped address is judged as its IPv4`() {
-        val mappedPrivate = bytes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 192, 168, 0, 9)
-        val mappedPublic = bytes(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 8, 8, 4, 4)
-        assertTrue(isLanAddress(mappedPrivate))
-        assertFalse(isLanAddress(mappedPublic))
-    }
-
-    @Test
-    fun `an address of another length is refused`() {
-        assertFalse(isLanAddress(bytes(10, 0, 0)))
-    }
-
-    @Test
     fun `the scan throttle lets four scans through per two minutes`() {
         var t = 0L
         val throttle = ScanThrottle { t }

@@ -31,7 +31,7 @@ class FlowPressure {
     }
 
     /** Whether the server asked this side to stop sending on this flow. */
-    fun isPausedByPeer(): Boolean = paused
+    fun isPaused(): Boolean = paused
 
     fun queued(): Long = waiting
 }

@@ -14,14 +14,14 @@ class FlowControlTest {
         // Exactly 512 KiB waiting does not pause (strictly above). One more byte does.
         assertFalse(p.add(RelayProtocol.PAUSE_HIGH_BYTES))
         assertTrue(p.add(1))
-        assertTrue(p.isPausedByPeer())
+        assertTrue(p.isPaused())
         // File at 512 KiB + 1. Draining down to exactly 128 KiB keeps the pause (the low mark is strict).
         assertFalse(p.drain(RelayProtocol.PAUSE_HIGH_BYTES + 1 - RelayProtocol.RESUME_LOW_BYTES))
         assertEquals(RelayProtocol.RESUME_LOW_BYTES.toLong(), p.queued())
-        assertTrue(p.isPausedByPeer())
+        assertTrue(p.isPaused())
         // One more byte takes it under 128 KiB: reprise.
         assertTrue(p.drain(1))
-        assertFalse(p.isPausedByPeer())
+        assertFalse(p.isPaused())
     }
 
     @Test
@@ -84,7 +84,7 @@ class FlowControlTest {
         // Queue back to 128 KiB + 1: still between the marks, still paused, no reprise.
         assertFalse(p.drain(RelayProtocol.PAUSE_HIGH_BYTES - RelayProtocol.RESUME_LOW_BYTES))
         assertFalse(p.add(10))
-        assertTrue(p.isPausedByPeer())
+        assertTrue(p.isPaused())
         // One more write takes it under 128 KiB: reprise, once.
         assertTrue(p.drain(20))
         assertFalse(p.drain(10))
