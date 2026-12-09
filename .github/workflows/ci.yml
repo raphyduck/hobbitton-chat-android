@@ -33,7 +33,18 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run lint
-        run: ./gradlew detekt :app:lint --continue
+        shell: bash
+        run: set -o pipefail; ./gradlew detekt :app:lint --continue 2>&1 | tee /tmp/gradle-lint.log
+
+      - name: Diagnose failure (annotations)
+        if: failure()
+        run: |
+          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|Caused by:" /tmp/gradle-lint.log | head -60 | while IFS= read -r line; do echo "::error file=ci.yml::lint $line"; done
+          grep -nE "\.kt:[0-9]+:[0-9]+|Detekt|detekt" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do echo "::error file=ci.yml::lint-detekt $line"; done
+          if [ -f app/build/reports/lint-results-debug.txt ]; then
+            grep -n "Error:" app/build/reports/lint-results-debug.txt | head -40 | while IFS= read -r line; do echo "::error file=ci.yml::lint-txt $line"; done
+          fi
+
 
       - name: Upload detekt SARIF
         if: always() && hashFiles('build/reports/detekt/merged.sarif') != ''
@@ -68,7 +79,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run tests
-        run: ./gradlew test
+        shell: bash
+        run: set -o pipefail; ./gradlew test 2>&1 | tee /tmp/gradle-test.log
+
+      - name: Diagnose failure (annotations)
+        if: failure()
+        run: |
+          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|Caused by:" /tmp/gradle-test.log | head -60 | while IFS= read -r line; do echo "::error file=ci.yml::test $line"; done
+
 
       - name: Upload test results
         if: always()
@@ -105,7 +123,14 @@ jobs:
           PLATFORM_ENGINE_URL: ${{ vars.PLATFORM_ENGINE_URL }}
           PLATFORM_SCHEDULER_URL: ${{ vars.PLATFORM_SCHEDULER_URL }}
           PLATFORM_PORTAL_URL: ${{ vars.PLATFORM_PORTAL_URL }}
-        run: ./gradlew :app:assembleDebug
+        shell: bash
+        run: set -o pipefail; ./gradlew :app:assembleDebug 2>&1 | tee /tmp/gradle-android.log
+
+      - name: Diagnose failure (annotations)
+        if: failure()
+        run: |
+          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|Caused by:" /tmp/gradle-android.log | head -60 | while IFS= read -r line; do echo "::error file=ci.yml::android $line"; done
+
 
       - name: Upload debug APK
         id: upload_apk
