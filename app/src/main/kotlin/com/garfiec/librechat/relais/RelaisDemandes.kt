@@ -36,6 +36,7 @@ object RelaisDemandes {
     private const val NOTIFICATION_ID = 4120
     const val ACTION_ALLOW = "com.garfiec.librechat.relais.ALLOW"
     const val ACTION_REFUSE = "com.garfiec.librechat.relais.REFUSE"
+
     /** The demand's id on the button's intent: the same key the service reads (RelaisService.EXTRA_DEMAND). */
     const val EXTRA_ID = RelaisService.EXTRA_DEMAND
     const val EXTRA_MINUTES = "minutes"

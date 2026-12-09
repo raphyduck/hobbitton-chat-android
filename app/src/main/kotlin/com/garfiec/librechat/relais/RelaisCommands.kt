@@ -214,7 +214,7 @@ class RelaisCommands(private val context: Context) {
             ProcessBuilder(PING_BINARY, "-c", count.toString(), "-W", "2", ip)
                 .redirectErrorStream(true)
                 .start()
-        } catch (e: IOException) {
+        } catch (ignored: IOException) {
             return@coroutineScope null
         }
         val reading = async(Dispatchers.IO) {
@@ -244,17 +244,19 @@ class RelaisCommands(private val context: Context) {
     /** The ARP table: each complete entry on the LAN gives its MAC. */
     private fun readArp(found: Found) {
         val lines = runCatching { File(ARP_TABLE).readLines() }.getOrDefault(emptyList())
-        for (line in lines.drop(1)) {
-            val cols = line.trim().split(WHITESPACE)
-            if (cols.size < 4) continue
-            val ip = cols[0]
-            val flags = cols[2]
-            val hardware = cols[3]
-            if (flags == ARP_INCOMPLETE || hardware == ZERO_MAC) continue
-            val address = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: continue
-            if (!isLanAddress(address.address)) continue
-            found.update(ip) { mac = hardware }
-        }
+        lines.drop(1).forEach { readArpLine(it, found) }
+    }
+
+    private fun readArpLine(line: String, found: Found) {
+        val cols = line.trim().split(WHITESPACE)
+        if (cols.size < 4) return
+        val ip = cols[0]
+        val flags = cols[2]
+        val hardware = cols[3]
+        if (flags == ARP_INCOMPLETE || hardware == ZERO_MAC) return
+        val address = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return
+        if (!isLanAddress(address.address)) return
+        found.update(ip) { mac = hardware }
     }
 
     /** SSDP: one `M-SEARCH` on the Wi-Fi network, then the answers until the deadline. */
@@ -270,24 +272,31 @@ class RelaisCommands(private val context: Context) {
                 ).toByteArray(Charsets.US_ASCII)
             socket.send(DatagramPacket(request, request.size, InetAddress.getByName(SSDP_GROUP), SSDP_PORT))
             val buffer = ByteArray(SSDP_BUFFER_BYTES)
-            while (true) {
-                val left = deadlineMs - System.currentTimeMillis()
-                if (left <= 0) break
-                socket.soTimeout = left.toInt()
+            while (System.currentTimeMillis() < deadlineMs) {
+                socket.soTimeout = (deadlineMs - System.currentTimeMillis()).toInt()
                 val packet = DatagramPacket(buffer, buffer.size)
-                try {
-                    socket.receive(packet)
-                } catch (e: SocketTimeoutException) {
-                    break
-                }
-                val address = packet.address ?: continue
-                if (!isLanAddress(address.address)) continue
-                val headers = parseHeaders(String(packet.data, 0, packet.length, Charsets.ISO_8859_1))
-                found.update(address.hostAddress.orEmpty()) {
-                    headers["server"]?.let { nom = it }
-                    headers["st"]?.let { services += "ssdp:$it" }
-                }
+                if (!receiveSsdp(socket, packet)) return
+                ssdpAnswer(packet, found)
             }
+        }
+    }
+
+    /** One SSDP answer from the socket; false once the wait is over (timeout). */
+    private fun receiveSsdp(socket: DatagramSocket, packet: DatagramPacket): Boolean =
+        try {
+            socket.receive(packet)
+            true
+        } catch (ignored: SocketTimeoutException) {
+            false
+        }
+
+    private fun ssdpAnswer(packet: DatagramPacket, found: Found) {
+        val address = packet.address ?: return
+        if (!isLanAddress(address.address)) return
+        val headers = parseHeaders(String(packet.data, 0, packet.length, Charsets.ISO_8859_1))
+        found.update(address.hostAddress.orEmpty()) {
+            headers["server"]?.let { nom = it }
+            headers["st"]?.let { services += "ssdp:$it" }
         }
     }
 
@@ -318,7 +327,7 @@ class RelaisCommands(private val context: Context) {
             // A refusal is an answer from the host, not a silence: the round trip still counts.
             val refused = e.message?.contains("refused", ignoreCase = true) == true
             if (refused) Probe(answered = true, open = false, ms = elapsedMs(started)) else Probe(false, false, 0L)
-        } catch (e: IOException) {
+        } catch (ignored: IOException) {
             Probe(answered = false, open = false, ms = 0L)
         }
     }

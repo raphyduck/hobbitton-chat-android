@@ -17,14 +17,10 @@ import com.garfiec.librechat.core.data.relais.RelayDeadline
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ServerFrame
 import com.garfiec.librechat.core.data.relais.decodeData
-import com.garfiec.librechat.core.data.relais.encodeData
-import com.garfiec.librechat.core.data.relais.flowControlFrame
 import com.garfiec.librechat.core.data.relais.helloFrame
 import com.garfiec.librechat.core.data.relais.parseServerFrame
 import com.garfiec.librechat.core.data.relais.repErr
 import com.garfiec.librechat.core.data.relais.repOk
-import com.garfiec.librechat.core.data.relais.tcpCloseFrame
-import com.garfiec.librechat.core.data.relais.wifiFrame
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,17 +33,13 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
-import okio.ByteString.Companion.toByteString
 import org.koin.android.ext.android.inject
-import java.net.Socket
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
