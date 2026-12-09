@@ -96,8 +96,6 @@ import com.garfiec.librechat.shared.resources.engine_settings_attention
 import com.garfiec.librechat.shared.resources.engine_settings_attention_hint
 import com.garfiec.librechat.shared.resources.engine_settings_back
 import com.garfiec.librechat.shared.resources.engine_settings_budget
-import com.garfiec.librechat.shared.resources.engine_settings_local_network
-import com.garfiec.librechat.shared.resources.engine_settings_local_network_hint
 import com.garfiec.librechat.shared.resources.engine_settings_budget_hint
 import com.garfiec.librechat.shared.resources.engine_settings_cancel
 import com.garfiec.librechat.shared.resources.engine_settings_default_model
@@ -113,6 +111,8 @@ import com.garfiec.librechat.shared.resources.engine_settings_instructions_hint
 import com.garfiec.librechat.shared.resources.engine_settings_language
 import com.garfiec.librechat.shared.resources.engine_settings_local_dictation
 import com.garfiec.librechat.shared.resources.engine_settings_local_dictation_hint
+import com.garfiec.librechat.shared.resources.engine_settings_local_network
+import com.garfiec.librechat.shared.resources.engine_settings_local_network_hint
 import com.garfiec.librechat.shared.resources.engine_settings_lock
 import com.garfiec.librechat.shared.resources.engine_settings_lock_change
 import com.garfiec.librechat.shared.resources.engine_settings_lock_change_hint
