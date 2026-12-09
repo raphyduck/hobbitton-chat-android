@@ -80,6 +80,9 @@ class RelaisService : Service() {
 
     /** The Wi-Fi the relay opened on (SSID, BSSID), to tell when it changes (A6). */
     private var startWifi: Pair<String?, String?> = null to null
+
+    /** Whether the relay opened while the phone was on a Wi-Fi network (point 5). */
+    private var startedOnWifi = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     /** The last command the server sent, shown in the notification. */
@@ -125,6 +128,7 @@ class RelaisService : Service() {
     private fun startSession() {
         if (session != null) return
         startWifi = relay.currentWifi()
+        startedOnWifi = startWifi.first != null || startWifi.second != null
         ssid = startWifi.first?.removeSurrounding("\"")
         watchNetwork()
         updateNotification()
@@ -146,6 +150,11 @@ class RelaisService : Service() {
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                // Ouvert sur le Wi-Fi, et le Wi-Fi n'est plus le réseau actif : fermeture (point 5).
+                if (startedOnWifi && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    relay.close("réseau Wi-Fi quitté")
+                    return
+                }
                 val (now, bssid) = relay.currentWifi()
                 if (wifiChanged(startWifi.first, startWifi.second, now, bssid)) {
                     relay.close("réseau Wi-Fi changé")
@@ -153,7 +162,8 @@ class RelaisService : Service() {
             }
 
             override fun onLost(network: Network) {
-                if (startWifi.first != null) relay.close("réseau perdu")
+                // Le relais ne se ferme pas seulement sur un Wi-Fi de confiance : toute perte le ferme (point 5).
+                relay.close("réseau perdu")
             }
         }
         manager.registerDefaultNetworkCallback(callback)
@@ -193,7 +203,7 @@ class RelaisService : Service() {
         connectSocket()
     } catch (e: Exception) {
         // A2 : une exception de préparation (adresse, jeton, Wi-Fi) ne doit pas tuer la boucle de reconnexion.
-        Logger.w(e) { "Relay: connexion impossible" }
+        Logger.w { "Relay: connexion impossible (${e::class.simpleName})" }
         false
     }
 
@@ -282,8 +292,13 @@ class RelaisService : Service() {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Logger.w(t) { "Relay: socket failed" }
+            Logger.w { "Relay: socket failed (${t::class.simpleName})" }
             flows.closeAll()
+            // 401/403 : le serveur refuse le jeton ou l'accès, la boucle de reconnexion ne doit pas repartir (point 4).
+            val code = response?.code
+            if (code == HTTP_UNAUTHORIZED || code == HTTP_FORBIDDEN) {
+                relay.close("refusé par le serveur (HTTP $code)")
+            }
             closed.complete(opened)
         }
     }
@@ -367,6 +382,8 @@ class RelaisService : Service() {
             .setContentText(text)
             .setSubText(lastAction?.let { "Dernière action : $it" })
             .setOngoing(true)
+            // Mise à jour de la notification (minutes, dernière action) : pas de son ni de vibration à chaque fois (point 3).
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(0, "Arrêter", stop)
             .build()
@@ -380,5 +397,7 @@ class RelaisService : Service() {
         private const val CHANNEL = "relais_lan_ouvert"
         private const val NOTIFICATION_ID = 4121
         private const val STOP_REQUEST = 3
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val HTTP_FORBIDDEN = 403
     }
 }
