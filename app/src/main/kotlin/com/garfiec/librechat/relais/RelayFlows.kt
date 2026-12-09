@@ -122,13 +122,18 @@ class RelayFlows(
             val input = socket.getInputStream()
             val buffer = ByteArray(RelayProtocol.READ_CHUNK_BYTES)
             while (true) {
-                // Pause du serveur, ou file d'envoi de la WebSocket au-dessus du seuil : on ne lit plus le TCP (point 7).
-                while (flow.alive && (flow.pausedByServer || flow.webSocket.queueSize() > RelayProtocol.SEND_QUEUE_HIGH_BYTES)) {
+                // Pause du serveur : on ne lit plus le TCP.
+                while (flow.alive && flow.pausedByServer) {
                     delay(PAUSE_POLL_MS)
                 }
                 if (!flow.alive) break
                 val read = input.read(buffer)
                 if (read < 0) break
+                // File d'envoi de la WebSocket au-dessus du seuil : on garde le morceau lu jusqu'à ce qu'elle se vide (point 7).
+                while (flow.alive && flow.webSocket.queueSize() > RelayProtocol.SEND_QUEUE_HIGH_BYTES) {
+                    delay(PAUSE_POLL_MS)
+                }
+                if (!flow.alive) break
                 flow.webSocket.send(encodeData(flux, buffer.copyOf(read)).toByteString())
             }
             "fin du flux"
