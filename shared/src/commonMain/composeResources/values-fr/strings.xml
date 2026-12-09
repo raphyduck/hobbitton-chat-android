@@ -173,7 +173,9 @@
     <string name="engine_relay_open">Ouvert. Encore %1$d min.</string>
     <string name="engine_relay_close">Fermer maintenant</string>
     <string name="engine_relay_duration">Durée : %1$d min</string>
-    <string name="engine_relay_pending">%1$s demande à joindre votre réseau local : %2$s</string>
+    <string name="engine_relay_pending">Eva demande l\'accès à votre réseau local : %1$s</string>
+    <string name="engine_relay_origin_conversation">Depuis une conversation</string>
+    <string name="engine_relay_origin_mission">Depuis une mission</string>
     <string name="engine_relay_allow">Autoriser</string>
     <string name="engine_relay_refuse">Refuser</string>
     <string name="engine_relay_trusted">Réseaux de confiance</string>

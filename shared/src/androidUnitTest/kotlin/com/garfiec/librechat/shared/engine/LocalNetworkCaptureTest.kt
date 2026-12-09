@@ -85,7 +85,7 @@ private fun Closed() {
 private fun Pending() {
     EngineLocalNetworkContent(
         state = LocalRelayState.Closed,
-        pending = PendingDemand(id = "d-42", motif = "vérifier la box", minutes = 30, demandeur = "Agent Eva"),
+        pending = PendingDemand(id = "d-42", motif = "vérifier la box", minutes = 30, demandeur = "conversation"),
         trusted = emptySet(),
         lastAction = null,
         canTrustCurrentNetwork = false,

@@ -124,7 +124,16 @@ fun EngineLocalNetworkContent(
         ) {
             pending?.let { demand ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("relay-pending")) {
-                    Text(stringResource(Res.string.engine_relay_pending, demand.demandeur, demand.motif))
+                    Text(stringResource(Res.string.engine_relay_pending, demand.motif))
+                    Text(
+                        stringResource(
+                            if (demand.demandeur == "mission") {
+                                Res.string.engine_relay_origin_mission
+                            } else {
+                                Res.string.engine_relay_origin_conversation
+                            },
+                        ),
+                    )
                     Text(stringResource(Res.string.engine_relay_duration, demand.minutes))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { actions.answerPending(true) }) {
