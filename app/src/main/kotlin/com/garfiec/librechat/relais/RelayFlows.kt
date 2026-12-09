@@ -1,9 +1,5 @@
 package com.garfiec.librechat.relais
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.relais.FlowPressure
 import com.garfiec.librechat.core.data.relais.FlowTable
@@ -27,7 +23,6 @@ import okhttp3.WebSocket
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
@@ -43,7 +38,7 @@ import java.net.Socket
  */
 class RelayFlows(
     private val scope: CoroutineScope,
-    private val context: Context,
+    private val network: FlowNetwork,
 ) {
     private val lock = Any()
     private val table = FlowTable<OpenFlow>()
@@ -58,14 +53,12 @@ class RelayFlows(
         val host = args.string("hote") ?: return repErr(cmd.id, "hôte absent")
         val port = args.int("port") ?: return repErr(cmd.id, "port absent")
         val delai = (args.int("delai_ms") ?: DEFAULT_DELAI_MS).takeIf { it > 0 } ?: DEFAULT_DELAI_MS
-        val network = wifiNetwork() ?: return repErr(cmd.id, "pas de Wi-Fi")
-
         val flow = OpenFlow(webSocket)
         if (!synchronized(lock) { table.put(flux, flow) }) {
             return repErr(cmd.id, "flux déjà ouvert ou trop de flux ouverts")
         }
         val (socket, address) = try {
-            connect(network, host, port, delai)
+            connect(host, port, delai)
         } catch (e: Exception) {
             release(flux, flow)
             return repErr(cmd.id, e.message ?: "connexion impossible")
@@ -117,17 +110,10 @@ class RelayFlows(
      * Resolves [host] on the Wi-Fi network and connects to its first LAN address (B12, the same rule as
      * `RelaisCommands.lanAddress`): an address off the LAN is skipped; none on the LAN is a refusal.
      */
-    private fun connect(network: Network, host: String, port: Int, delai: Int): Pair<Socket, InetAddress> {
-        val address = network.getAllByName(host).firstOrNull { isLanAddress(it.address) }
+    private fun connect(host: String, port: Int, delai: Int): Pair<Socket, InetAddress> {
+        val address = network.resolve(host).firstOrNull { isLanAddress(it.address) }
             ?: throw IOException("hôte hors du réseau local")
-        val socket = network.socketFactory.createSocket()
-        try {
-            socket.connect(InetSocketAddress(address, port), delai)
-        } catch (e: Exception) {
-            runCatching { socket.close() }
-            throw e
-        }
-        return socket to address
+        return network.connect(address, port, delai) to address
     }
 
     /** Reads the socket and sends what it gives as binary frames, pausing while the server asks. */
@@ -199,14 +185,6 @@ class RelayFlows(
         synchronized(lock) {
             if (table[flux] === flow) table.remove(flux)
         }
-    }
-
-    /** The Wi-Fi network the phone is on, or null when the active network is not Wi-Fi. */
-    private fun wifiNetwork(): Network? {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        val active = manager.activeNetwork ?: return null
-        val capabilities = manager.getNetworkCapabilities(active) ?: return null
-        return active.takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
     }
 
     /** One flow's state: its socket, its write queue, its flow control, and whether it is still open. */

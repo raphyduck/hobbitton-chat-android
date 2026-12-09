@@ -69,7 +69,7 @@ class RelaisService : Service() {
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-    private val flows by lazy { RelayFlows(scope, applicationContext) }
+    private val flows by lazy { RelayFlows(scope, WifiFlowNetwork(applicationContext)) }
     private var socket: WebSocket? = null
     private var session: Job? = null
     private var deadlineMs: Long = 0L
