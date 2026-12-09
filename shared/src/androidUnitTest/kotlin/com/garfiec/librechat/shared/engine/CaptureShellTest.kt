@@ -58,6 +58,14 @@ class CaptureShellTest {
     @Test
     fun settingsDark() = capture("settings-dark", dark = true) { Settings() }
 
+    /** Avant le relais : pas de ligne « Réseau local » (onOpenLocalNetwork = null). */
+    @Test
+    fun settingsBefore() = capture("settings-before", dark = false) { Settings(localNetwork = false) }
+
+    /** Après le relais : la ligne « Réseau local » est là (onOpenLocalNetwork = {}). */
+    @Test
+    fun settingsAfter() = capture("settings-after", dark = false) { Settings(localNetwork = true) }
+
     @Test
     fun budgetLight() = capture("budget-light", dark = false) { Budget() }
 
@@ -100,7 +108,7 @@ private fun Conversations() {
 }
 
 @Composable
-private fun Settings() {
+private fun Settings(localNetwork: Boolean = true) {
     EngineSettingsScreen(
         state = EngineSettingsUiState(
             addresses = EngineAccess(
@@ -113,7 +121,7 @@ private fun Settings() {
         onBack = {},
         onOpenInstructions = {},
         onOpenUsage = {},
-        onOpenLocalNetwork = {},
+        onOpenLocalNetwork = if (localNetwork) ({}) else null,
         onThemeMode = {},
         onSignOut = {},
         lockSection = {
