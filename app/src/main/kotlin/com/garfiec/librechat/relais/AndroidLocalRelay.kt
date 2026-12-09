@@ -62,7 +62,7 @@ class AndroidLocalRelay(
             return
         }
         // Une demande qui n'est plus en attente (expirée, déjà traitée) ouvre sans demande (contrat).
-        open(minutes, current?.id)
+        open(minutes, demandId)
     }
 
     /** Opens the relay for [minutes]. A second call while open is a no-op. */
