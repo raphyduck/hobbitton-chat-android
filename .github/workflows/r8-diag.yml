@@ -13,7 +13,13 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6.3.0
       - name: Minify with stacktrace
-        run: ./gradlew :app:minifyReleaseWithR8 --stacktrace --info 2>&1 | tee r8.log
+        run: |
+          set +e
+          ./gradlew :app:minifyReleaseWithR8 --stacktrace --info > r8.log 2>&1
+          code=$?
+          echo "gradle exit code: $code"
+          grep -nE "What went wrong|Execution failed|Missing class|R8:|Caused by|Compilation failed|FAILURE|BUILD FAILED|Duplicate class|java.lang" r8.log | tail -300
+          exit 0
       - name: Upload log
         if: always()
         uses: actions/upload-artifact@v7
