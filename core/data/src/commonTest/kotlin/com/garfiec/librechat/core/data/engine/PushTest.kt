@@ -86,6 +86,22 @@ class PushTest {
     }
 
     @Test
+    fun `a relay demand is fresh for 119 seconds, stale at 121, and never without a date`() {
+        val now = 1_000_000_000_000L // epoch ms
+        val published = now / 1_000 - 119
+        assertTrue(isFreshDemand(published, now))
+        assertFalse(isFreshDemand(now / 1_000 - 121, now))
+        assertFalse(isFreshDemand(null, now))
+    }
+
+    @Test
+    fun `the time of a push line is read, and absent when the line has none`() {
+        val line = """{"id":"r4","time":1700000000,"event":"message","message":"m","tags":["relais_lan_demande"]}"""
+        assertEquals(1_700_000_000L, parsePushLine(line)!!.time)
+        assertNull(parsePushLine("""{"id":"r5","event":"message","message":"m","tags":["relais_lan_demande"]}""")!!.time)
+    }
+
+    @Test
     fun `a relay demand on screen still notifies, and its raw click survives a message without one`() {
         val line = """{"id":"r3","event":"message","message":"m","tags":["relais_lan_demande"]}"""
         val message = parsePushLine(line)!!

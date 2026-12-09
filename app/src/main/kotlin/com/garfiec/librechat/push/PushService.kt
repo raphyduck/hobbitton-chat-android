@@ -22,6 +22,7 @@ import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
 import com.garfiec.librechat.core.data.engine.PushKind
 import com.garfiec.librechat.core.data.engine.attentionWatcherRunning
+import com.garfiec.librechat.core.data.engine.isFreshDemand
 import com.garfiec.librechat.core.data.engine.parsePushLine
 import com.garfiec.librechat.core.data.engine.shouldNotifyPush
 import com.garfiec.librechat.core.data.portal.PortalSession
@@ -154,7 +155,10 @@ class PushService : Service() {
                     // A relay demand (09/12/2026) is not a notification to the person: it is answered
                     // from its own buttons, and it opens nothing by itself.
                     if (message.kind == PushKind.RELAIS_LAN) {
-                        parseRelayDemand(message.text, message.click)?.let { RelaisDemandes.show(applicationContext, relay, it) }
+                        // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
+                        if (isFreshDemand(message.time, System.currentTimeMillis())) {
+                            parseRelayDemand(message.text, message.click)?.let { RelaisDemandes.show(applicationContext, relay, it) }
+                        }
                         continue
                     }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {

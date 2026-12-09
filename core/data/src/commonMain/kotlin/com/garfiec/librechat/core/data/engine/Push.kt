@@ -27,6 +27,8 @@ data class PushMessage(
     val link: String? = null,
     /** The raw `Click` of the message, whatever its scheme: a relay demand reads its own deep link here. */
     val click: String? = null,
+    /** ntfy's publication time, in epoch seconds; null when the line carries none. */
+    val time: Long? = null,
 )
 
 /**
@@ -65,8 +67,22 @@ fun parsePushLine(line: String): PushMessage? {
         kind = kind,
         link = click?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) },
         click = click,
+        time = (frame["time"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull(),
     )
 }
+
+/**
+ * Whether a relay demand is still worth answering (point 8): published less than
+ * [RelayProtocol.DEMAND_TTL_S] seconds before [nowMs], and not with an unknown date. An old demand
+ * replayed by the stream (after a reconnection) must not open a notification.
+ */
+fun isFreshDemand(timeS: Long?, nowMs: Long): Boolean {
+    if (timeS == null) return false
+    val age = nowMs / MILLIS_PER_SECOND - timeS
+    return age in 0..RelayProtocol.DEMAND_TTL_S
+}
+
+private const val MILLIS_PER_SECOND = 1_000L
 
 /** [sessionOfConversationLink] for a link written out as one string. */
 fun sessionOfConversationUri(uri: String): String? {
