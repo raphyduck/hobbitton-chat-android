@@ -117,7 +117,7 @@ class RelaisRefusal(
                 } finally {
                     connection.disconnect()
                 }
-            }.onFailure { Logger.w(it) { "Relay: refusal not sent" } }
+            }.onFailure { Logger.w { "Relay: refusal not sent (${it::class.simpleName})" } }
         }
     }
 }

@@ -3,6 +3,7 @@ package com.garfiec.librechat.relais
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
@@ -53,7 +54,9 @@ class AndroidLocalRelay(
      */
     fun answer(demandId: String?, minutes: Int, allow: Boolean) {
         val current = _pending.value?.takeIf { it.id == demandId }
+        // Seule la demande répondue quitte l'attente : une autre demande reste affichée.
         if (current != null) _pending.value = null
+        NotificationManagerCompat.from(context).cancel(RelaisDemandes.NOTIFICATION_ID)
         if (!allow) {
             if (demandId != null) RelaisDemandes.sendRefusal(refusal, demandId)
             return
@@ -71,7 +74,12 @@ class AndroidLocalRelay(
         _state.value = LocalRelayState.Open(granted, trusted = false)
         scope.launch {
             _state.value = LocalRelayState.Open(granted, trusted = isTrustedNow())
-            startService(demandId)
+            // Un service qui ne démarre pas ferme le relais : rien ne reste « ouvert » sans socket (point 6).
+            runCatching { startService(demandId) }.onFailure {
+                close("service non démarré")
+                Logger.w { "Relay: the service could not start (${it::class.simpleName})" }
+                return@launch
+            }
             startTimer()
         }
     }
@@ -86,21 +94,19 @@ class AndroidLocalRelay(
         if (_state.value == LocalRelayState.Closed) return
         _state.value = LocalRelayState.Closed
         runCatching { context.stopService(Intent(context, RelaisService::class.java)) }
-            .onFailure { Logger.w(it) { "Relay: the service could not be stopped" } }
+            .onFailure { Logger.w { "Relay: the service could not be stopped (${it::class.simpleName})" } }
         Logger.i { "Relay: closed ($reason)" }
     }
 
     /** Refuses the pending demand: the refusal is sent to the scheduler, the demand dropped. */
     override fun refuse() {
         val demand = _pending.value ?: return
-        _pending.value = null
-        RelaisDemandes.sendRefusal(refusal, demand.id)
+        answer(demand.id, 0, allow = false)
     }
 
     /** Answers the pending demand: opens for its duration, or refuses it. */
     override fun answerPending(allow: Boolean) {
         val demand = _pending.value ?: return
-        _pending.value = null
         answer(demand.id, demand.minutes, allow)
     }
 
