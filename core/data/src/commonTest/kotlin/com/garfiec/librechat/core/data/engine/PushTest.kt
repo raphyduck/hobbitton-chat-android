@@ -71,4 +71,25 @@ class PushTest {
         assertTrue(shouldNotifyPush(PushKind.RELAIS_LAN, appInForeground = true, watcherRunning = true))
         assertFalse(shouldNotifyPush(PushKind.DECISION, appInForeground = true, watcherRunning = false))
     }
+
+    @Test
+    fun `the raw click of a relay demand is kept whatever its scheme`() {
+        val deep = "at.hobbitton.chat://relais-lan/d-1?duree_min=30&demandeur=conversation"
+        val line = """{"id":"r2","event":"message","message":"Eva demande l'accès à ton réseau local : x",""" +
+            """"tags":["relais_lan_demande"],"click":"$deep"}"""
+        val message = parsePushLine(line)!!
+        assertEquals(PushKind.RELAIS_LAN, message.kind)
+        assertEquals(deep, message.click)
+        // Not a conversation, not an https page: the deep link belongs to the relay.
+        assertNull(message.sessionId)
+        assertNull(message.link)
+    }
+
+    @Test
+    fun `a relay demand on screen still notifies, and its raw click survives a message without one`() {
+        val line = """{"id":"r3","event":"message","message":"m","tags":["relais_lan_demande"]}"""
+        val message = parsePushLine(line)!!
+        assertNull(message.click)
+        assertTrue(shouldNotifyPush(message.kind, appInForeground = true, watcherRunning = true))
+    }
 }

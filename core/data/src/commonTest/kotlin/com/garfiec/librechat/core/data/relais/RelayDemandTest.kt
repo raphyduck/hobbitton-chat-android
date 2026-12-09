@@ -46,4 +46,39 @@ class RelayDemandTest {
         assertEquals(300, d.motif.length)
         assertEquals("a b", parseRelayDemand("Eva demande l'accès à ton réseau local : a\nb", click)!!.motif)
     }
+
+
+    @Test
+    fun `the motif comes from the text body, never from the link`() {
+        // A motif smuggled into the link is ignored: only the text names it.
+        val d = parseRelayDemand(text, click + "&motif=autre")!!
+        assertEquals("lecture du NAS", d.motif)
+    }
+
+    @Test
+    fun `a demand with a mission demandeur and the text of a mission is read as such`() {
+        val mission = "at.hobbitton.chat://relais-lan/m-9?duree_min=15&demandeur=mission"
+        val d = parseRelayDemand("${RelayProtocol.PUSH_TEXT_PREFIX}sauvegarde", mission)!!
+        assertEquals("mission", d.demandeur)
+        assertEquals(15, d.minutes)
+        assertEquals("m-9", d.id)
+    }
+
+    @Test
+    fun `a link without a duration or a demandeur is refused`() {
+        assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/d-1?demandeur=mission"))
+        assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/d-1?duree_min=30"))
+    }
+
+    @Test
+    fun `a link with an empty or multi-segment id is refused`() {
+        assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/?duree_min=30&demandeur=mission"))
+        assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/a/b?duree_min=30&demandeur=mission"))
+    }
+
+    @Test
+    fun `the motif is at most 300 characters even when the text is longer`() {
+        val d = parseRelayDemand("${RelayProtocol.PUSH_TEXT_PREFIX}${"y".repeat(1000)}", click)!!
+        assertEquals(MOTIF_MAX_CHARS, d.motif.length)
+    }
 }

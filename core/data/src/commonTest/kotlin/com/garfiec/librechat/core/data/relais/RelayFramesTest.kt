@@ -95,4 +95,50 @@ class RelayFramesTest {
         assertTrue(flowControlFrame(pause = false, flux = 4).contains("\"t\":\"reprise\""))
         assertTrue(wifiFrame(buildJsonObject { put("ssid", "x") }).contains("\"t\":\"wifi\""))
     }
+
+
+    @Test
+    fun `a binary frame shorter than its id is refused, one of exactly its id is an empty payload`() {
+        assertNull(decodeData(byteArrayOf(0, 0, 0)))
+        val (stream, body) = decodeData(byteArrayOf(0, 0, 0, 9))!!
+        assertEquals(9, stream)
+        assertEquals(0, body.size)
+    }
+
+    @Test
+    fun `a flow id with its top bit set is read unsigned on the way back`() {
+        val frame = encodeData(-1, byteArrayOf(7))
+        assertEquals(-1, decodeData(frame)!!.first)
+        assertContentEquals(byteArrayOf(7), decodeData(frame)!!.second)
+    }
+
+    @Test
+    fun `a tcp_close without a raison keeps an empty one, a cmd without args gets an empty object`() {
+        assertEquals(ServerFrame.TcpClose(5, ""), parseServerFrame("""{"t":"tcp_close","flux":5}"""))
+        val cmd = parseServerFrame("""{"t":"cmd","id":"c1","cmd":"wifi_info"}""") as ServerFrame.Cmd
+        assertEquals(0, cmd.args.size)
+    }
+
+    @Test
+    fun `a flow frame without its flux is not taken`() {
+        assertNull(parseServerFrame("""{"t":"pause"}"""))
+        assertNull(parseServerFrame("""{"t":"tcp_close","raison":"x"}"""))
+        assertNull(parseServerFrame("""{"t":"cmd","cmd":"ping"}"""))
+    }
+
+    @Test
+    fun `a flux sent as a string is not read as a number`() {
+        assertNull(parseServerFrame("""{"t":"pause","flux":"3"}"""))
+    }
+
+    @Test
+    fun `the hello carries an empty wifi block as an object, not as a string`() {
+        val hello = helloFrame("Pixel 8", "1.42", null, "2026-12-09T12:00:00Z", buildJsonObject {})
+        assertTrue(hello.contains("\"wifi\":{}"))
+    }
+
+    @Test
+    fun `the dns array is a json array of strings`() {
+        assertEquals("[\"192.168.1.1\",\"1.1.1.1\"]", dnsArray(listOf("192.168.1.1", "1.1.1.1")).toString())
+    }
 }

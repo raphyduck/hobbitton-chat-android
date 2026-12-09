@@ -65,4 +65,28 @@ class FlowControlTest {
         assertEquals(listOf("a", "b"), t.clear())
         assertEquals(0, t.size())
     }
+
+
+    @Test
+    fun `a flow of more than 32 is refused while the 32 stay open, and reopens once one closes`() {
+        val t = FlowTable<String>()
+        repeat(RelayProtocol.MAX_FLOWS) { assertTrue(t.put(100 + it, "f")) }
+        assertFalse(t.put(999, "trente-trois"))
+        assertEquals(RelayProtocol.MAX_FLOWS, t.values().size)
+        t.remove(100)
+        assertTrue(t.put(999, "trente-trois"))
+    }
+
+    @Test
+    fun `a paused flow whose queue grows keeps one pause, then reprise is asked once`() {
+        val p = FlowPressure()
+        assertTrue(p.add(RelayProtocol.PAUSE_HIGH_BYTES + 1))
+        // Queue back to 128 KiB + 1: still between the marks, still paused, no reprise.
+        assertFalse(p.drain(RelayProtocol.PAUSE_HIGH_BYTES - RelayProtocol.RESUME_LOW_BYTES))
+        assertFalse(p.add(10))
+        assertTrue(p.isPausedByPeer())
+        // One more write takes it under 128 KiB: reprise, once.
+        assertTrue(p.drain(20))
+        assertFalse(p.drain(10))
+    }
 }
