@@ -90,6 +90,7 @@ class PushTest {
         val now = 1_000_000_000_000L // epoch ms
         val published = now / 1_000 - 119
         assertTrue(isFreshDemand(published, now))
+        assertTrue(isFreshDemand(now / 1_000 + 5, now)) // horloge du téléphone en retard
         assertFalse(isFreshDemand(now / 1_000 - 121, now))
         assertFalse(isFreshDemand(null, now))
     }

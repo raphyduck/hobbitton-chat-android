@@ -79,7 +79,7 @@ fun parsePushLine(line: String): PushMessage? {
 fun isFreshDemand(timeS: Long?, nowMs: Long): Boolean {
     if (timeS == null) return false
     val age = nowMs / MILLIS_PER_SECOND - timeS
-    return age in 0..RelayProtocol.DEMAND_TTL_S
+    return age <= RelayProtocol.DEMAND_TTL_S
 }
 
 private const val MILLIS_PER_SECOND = 1_000L
