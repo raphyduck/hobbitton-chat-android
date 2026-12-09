@@ -69,7 +69,6 @@ fun subnet24(ipv4: ByteArray): List<ByteArray> {
 }
 
 private const val MINUTE_MS = 60_000L
-private const val UNKNOWN_SSID = "<unknown ssid>"
-private const val UNKNOWN_BSSID = "02:00:00:00:00:00"
+private const val UNKNOWN_BSSID = PLACEHOLDER_BSSID
 private const val BSSID_PREFIX = "bssid:"
 private const val SSID_PREFIX = "ssid:"
