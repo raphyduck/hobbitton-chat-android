@@ -40,6 +40,7 @@ jobs:
         if: failure()
         run: |
           grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|Caused by:" /tmp/gradle-lint.log | head -60 | while IFS= read -r line; do echo "::error file=ci.yml::lint $line"; done
+          grep -nE "\.kt:[0-9]+:[0-9]+|Detekt|detekt" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do echo "::error file=ci.yml::lint-detekt $line"; done
           if [ -f app/build/reports/lint-results-debug.txt ]; then
             grep -n "Error:" app/build/reports/lint-results-debug.txt | head -40 | while IFS= read -r line; do echo "::error file=ci.yml::lint-txt $line"; done
           fi
