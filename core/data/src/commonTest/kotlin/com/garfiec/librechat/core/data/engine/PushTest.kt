@@ -58,4 +58,17 @@ class PushTest {
         val odd = parsePushLine("""{"id":"s2","event":"message","tags":["ssh"],"click":"intent://x"}""")!!
         assertNull(odd.link)
     }
+
+    @Test
+    fun `a relay demand is its own kind, read before decision and question`() {
+        val line = """{"id":"r1","time":1,"event":"message","topic":"t","title":"Réseau local",""" +
+            """"message":"{\"id\":\"d1\"}","tags":["decision","relais_lan_demande"]}"""
+        assertEquals(PushKind.RELAIS_LAN, parsePushLine(line)!!.kind)
+    }
+
+    @Test
+    fun `a relay demand shows even on screen, a decision does not`() {
+        assertTrue(shouldNotifyPush(PushKind.RELAIS_LAN, appInForeground = true, watcherRunning = true))
+        assertFalse(shouldNotifyPush(PushKind.DECISION, appInForeground = true, watcherRunning = false))
+    }
 }

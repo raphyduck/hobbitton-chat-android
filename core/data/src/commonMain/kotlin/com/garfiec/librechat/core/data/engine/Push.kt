@@ -1,5 +1,6 @@
 package com.garfiec.librechat.core.data.engine
 
+import com.garfiec.librechat.core.data.relais.RelayProtocol
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -31,7 +32,7 @@ data class PushMessage(
  * session asked for SSH through the annuaire and waits for the person's approval, which is given
  * on the SSH connector's own page, with the passkey.
  */
-enum class PushKind { DECISION, QUESTION, SSH, OTHER }
+enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, OTHER }
 
 private val ntfyJson = Json { ignoreUnknownKeys = true }
 
@@ -46,6 +47,8 @@ fun parsePushLine(line: String): PushMessage? {
     val id = frame.text("id") ?: return null
     val tags = (frame["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     val kind = when {
+        // The relay's demand (09/12/2026, A1) is read before the others: its tag is its own.
+        RelayProtocol.PUSH_TAG in tags -> PushKind.RELAIS_LAN
         "decision" in tags -> PushKind.DECISION
         "question" in tags -> PushKind.QUESTION
         "ssh" in tags -> PushKind.SSH
@@ -79,6 +82,8 @@ fun sessionOfConversationUri(uri: String): String? {
 fun shouldNotifyPush(kind: PushKind, appInForeground: Boolean, watcherRunning: Boolean): Boolean = when {
     // Nothing in the app says an SSH approval waits: the notification goes even on screen.
     kind == PushKind.SSH -> true
+    // A relay demand waits for the person's answer: it is shown even on screen (09/12/2026).
+    kind == PushKind.RELAIS_LAN -> true
     appInForeground -> false
     kind == PushKind.QUESTION && watcherRunning -> false
     else -> true
