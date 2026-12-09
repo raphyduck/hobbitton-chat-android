@@ -1,8 +1,11 @@
 package com.garfiec.librechat.relais
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
+import androidx.core.content.ContextCompat
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ScanThrottle
 import com.garfiec.librechat.core.data.relais.subnet24
@@ -51,6 +54,10 @@ class RelaisCommands(private val context: Context) {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             ?: throw IllegalStateException("pas de Wi-Fi sur ce téléphone")
         // startScan is asked for; the system may refuse (false): the cached results are then read as they are.
+        // The scan needs the location permission (asked at first use): without it, the reply says so.
+        if (ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) throw IllegalStateException("autorisation de localisation absente : le scan Wi-Fi est refusé")
         if (!wifi.startScan()) throw IllegalStateException("le système a refusé le scan Wi-Fi")
         val results: List<ScanResult> = wifi.scanResults.orEmpty()
         buildJsonArray {
