@@ -1,6 +1,7 @@
 package com.garfiec.librechat.relais
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -92,6 +93,7 @@ class RelaisCommands(private val context: Context) {
      * per two minutes; past that, the reply says so instead of asking the system in vain.
      */
     @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission") // requireWifiPermissions() vérifie la localisation et NEARBY_WIFI_DEVICES juste avant
     suspend fun wifiScan(): JsonObject = withContext(Dispatchers.IO) {
         if (!throttle.tryAcquire()) throw IllegalStateException("scan limité : réessayer dans deux minutes")
         requireWifiPermissions()

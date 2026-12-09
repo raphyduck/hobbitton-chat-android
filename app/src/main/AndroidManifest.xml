@@ -26,7 +26,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Android 13+ : le scan Wi-Fi sans localisation (neverForLocation), le SSID reste celui de la localisation. -->
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:ignore="NewApi" />
 
     <!--
         allowBackup="false" covers cloud backup on every Android version; dataExtractionRules
