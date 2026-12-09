@@ -25,3 +25,8 @@
 # sherpa-onnx (11/11/2026, the dictation heard on the phone): its native code reads the config
 # classes' fields and builds the results through JNI, by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# LiveKit 2.18.2 (voice) was compiled against OkHttp 4 and references this internal
+# class, which OkHttp 5 (through Ktor) no longer ships. R8 needs the warning gone;
+# the reference is in an error path, not a class LiveKit instantiates.
+-dontwarn okhttp3.internal.Util
