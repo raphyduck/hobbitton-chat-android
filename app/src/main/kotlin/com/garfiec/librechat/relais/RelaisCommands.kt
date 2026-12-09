@@ -278,7 +278,9 @@ class RelaisCommands(private val context: Context) {
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
             override fun onDiscoveryStopped(serviceType: String) = Unit
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = instances.close()
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                instances.close()
+            }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceFound(service: NsdServiceInfo) {
                 instances.trySend(service)
