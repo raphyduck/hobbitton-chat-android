@@ -44,13 +44,16 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
 1. **Before the first change** (branch, file, commit, PR, release): `verrou(depot=
    "hobbitton-chat-android", action="prendre", qui=<this session's link>, motif=<what you
    do>)`. Reading the repository does not need it.
-2. **Held by another session** (`"pris": false`): touch nothing in the repository. Call
-   `verrou(prendre)` again (each call waits 45 s) until you hold it, and tell Raphaël who
-   holds it and why. Meanwhile do what does not touch the repository.
-3. **While working**: taking it again renews it; take it again at every push. Without a
-   renewal for an hour, it expires.
-4. **At the end** (PR merged and released, or work dropped): `verrou(depot=
-   "hobbitton-chat-android", action="rendre", qui=<the same link>)`.
+2. **Held by another session** (`"pris": false`): touch nothing in the repository. The
+   request put you in the repository's queue (`rang`), in order of arrival: ask again every
+   five minutes, no tight loop; when your turn comes the lock is kept for you ten minutes.
+   Tell Raphaël who holds it and why. Meanwhile do what does not touch the repository.
+3. **While working**: taking it again renews it; take it again before every push and
+   before the merge. Without a renewal for an hour, it expires.
+4. **At the merge** (Raphaël's rule, 09/12/2026: « maintenu jusqu'à fusion, mais pas
+   après »), or when the work is dropped: `verrou(depot="hobbitton-chat-android",
+   action="rendre", qui=<the same link>)`. What follows the merge (the release build, its
+   check on a phone) does not hold the lock.
 
 ## One engine (D-077)
 
