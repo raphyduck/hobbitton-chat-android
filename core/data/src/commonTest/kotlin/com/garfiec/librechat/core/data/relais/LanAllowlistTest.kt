@@ -24,13 +24,4 @@ class LanAllowlistTest {
         assertTrue(isLanAddress(ip(172, 31, 255, 255)))
         assertFalse(isLanAddress(ip(172, 32, 0, 0)))
     }
-
-    @Test
-    fun `a demand reads its duration, clamps it and falls back to the default`() {
-        val d = parseRelayDemand("""{"id":"d1","motif":"lecture NAS","duree_min":900,"demandeur":"eva"}""")!!
-        assertEquals("d1", d.id)
-        assertEquals(RelayProtocol.MAX_MINUTES, d.minutes)
-        assertEquals(RelayProtocol.DEFAULT_GRANT, parseRelayDemand("""{"id":"d2"}""")!!.minutes)
-        assertEquals(null, parseRelayDemand("""{"motif":"sans id"}"""))
-    }
 }

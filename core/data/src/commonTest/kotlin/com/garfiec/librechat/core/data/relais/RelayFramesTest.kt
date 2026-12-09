@@ -1,6 +1,8 @@
 package com.garfiec.librechat.core.data.relais
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -32,34 +34,65 @@ class RelayFramesTest {
     }
 
     @Test
-    fun `text commands are read with their fields`() {
-        assertIs<RelayCommand.Hello>(parseCommand("""{"id":"1","cmd":"hello"}"""))
-        val open = parseCommand("""{"id":"2","cmd":"tcp_open","hote":"192.168.1.5","port":443}""")
-        assertEquals(RelayCommand.TcpOpen("2", "192.168.1.5", 443), open)
-        assertEquals(RelayCommand.TcpClose("3", 7), parseCommand("""{"id":"3","cmd":"tcp_close","flux":7}"""))
-        assertEquals(RelayCommand.Fermer("4"), parseCommand("""{"id":"4","cmd":"fermer"}"""))
+    fun `server frames are read by their t field`() {
+        assertEquals(
+            ServerFrame.Bienvenue("2026-12-09T12:00:00Z"),
+            parseServerFrame("""{"t":"bienvenue","expire_a":"2026-12-09T12:00:00Z"}"""),
+        )
+        assertEquals(
+            ServerFrame.TcpClose(7, "fin"),
+            parseServerFrame("""{"t":"tcp_close","flux":7,"raison":"fin"}"""),
+        )
+        assertEquals(ServerFrame.Pause(3), parseServerFrame("""{"t":"pause","flux":3}"""))
+        assertEquals(ServerFrame.Reprise(3), parseServerFrame("""{"t":"reprise","flux":3}"""))
+        assertEquals(ServerFrame.Fermer("remplace"), parseServerFrame("""{"t":"fermer","raison":"remplace"}"""))
     }
 
     @Test
-    fun `a ping count is kept within 1 and 10`() {
-        assertEquals(RelayCommand.Ping("1", "h", 10), parseCommand("""{"id":"1","cmd":"ping","hote":"h","n":99}"""))
-        assertEquals(RelayCommand.Ping("1", "h", 3), parseCommand("""{"id":"1","cmd":"ping","hote":"h"}"""))
+    fun `a cmd keeps its id, its name and its args`() {
+        val frame = parseServerFrame("""{"t":"cmd","id":"c17","cmd":"ping","args":{"hote":"192.168.1.1","nombre":2}}""")
+        assertIs<ServerFrame.Cmd>(frame)
+        assertEquals("c17", frame.id)
+        assertEquals("ping", frame.cmd)
+        assertEquals(JsonPrimitive("192.168.1.1"), frame.args["hote"])
     }
 
     @Test
-    fun `a malformed command is refused, an unknown one is kept as unknown`() {
-        assertNull(parseCommand("not json"))
-        assertNull(parseCommand("""{"cmd":"hello"}"""))
-        assertNull(parseCommand("""{"id":"1","cmd":"tcp_open","hote":"h","port":70000}"""))
-        assertNull(parseCommand("""{"id":"1","cmd":"tcp_open","hote":"h","port":"443"}"""))
-        assertEquals(RelayCommand.Unknown("9", "inconnue"), parseCommand("""{"id":"9","cmd":"inconnue"}"""))
+    fun `a frame without a t, or of an unknown t, is not taken as a command`() {
+        assertNull(parseServerFrame("not json"))
+        assertNull(parseServerFrame("""{"id":"1","cmd":"hello"}"""))
+        assertEquals(ServerFrame.Inconnue("autre"), parseServerFrame("""{"t":"autre"}"""))
     }
 
     @Test
-    fun `replies carry the id and the outcome`() {
-        val ok = replyOk("5", JsonPrimitive("fait"))
-        assertTrue(ok.contains("\"id\":\"5\"") && ok.contains("\"ok\":true") && ok.contains("\"resultat\":\"fait\""))
-        val err = replyErr("6", "refusé")
+    fun `the hello carries the protocol, the demand and the wifi block`() {
+        val wifi = buildJsonObject { put("ssid", "Maison") }
+        val hello = helloFrame("Pixel 8", "1.42", "d-1", "2026-12-09T12:00:00Z", wifi)
+        assertTrue(hello.contains("\"t\":\"hello\""))
+        assertTrue(hello.contains("\"protocole\":1"))
+        assertTrue(hello.contains("\"demande\":\"d-1\""))
+        assertTrue(hello.contains("\"wifi\":{\"ssid\":\"Maison\"}"))
+    }
+
+    @Test
+    fun `a hello without a demand says so with null`() {
+        val hello = helloFrame("Pixel 8", "1.42", null, "2026-12-09T12:00:00Z", buildJsonObject {})
+        assertTrue(hello.contains("\"demande\":null"))
+    }
+
+    @Test
+    fun `replies carry the t, the id and the outcome`() {
+        val ok = repOk("c17", JsonPrimitive("fait"))
+        assertTrue(ok.contains("\"t\":\"rep\"") && ok.contains("\"id\":\"c17\"") && ok.contains("\"ok\":true") && ok.contains("\"resultat\":\"fait\""))
+        val err = repErr("c17", "refusé")
         assertTrue(err.contains("\"ok\":false") && err.contains("\"erreur\":\"refusé\""))
+    }
+
+    @Test
+    fun `the phone's flow frames are typed as the contract`() {
+        assertTrue(tcpCloseFrame(4, "distant").contains("\"t\":\"tcp_close\""))
+        assertTrue(flowControlFrame(pause = true, flux = 4).contains("\"t\":\"pause\""))
+        assertTrue(flowControlFrame(pause = false, flux = 4).contains("\"t\":\"reprise\""))
+        assertTrue(wifiFrame(buildJsonObject { put("ssid", "x") }).contains("\"t\":\"wifi\""))
     }
 }

@@ -13,36 +13,50 @@ import androidx.core.app.ServiceCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
-import com.garfiec.librechat.core.data.relais.RelayCommand
+import com.garfiec.librechat.core.data.relais.RelayDeadline
 import com.garfiec.librechat.core.data.relais.RelayProtocol
-import com.garfiec.librechat.core.data.relais.parseCommand
-import com.garfiec.librechat.core.data.relais.replyErr
-import com.garfiec.librechat.core.data.relais.replyOk
+import com.garfiec.librechat.core.data.relais.ServerFrame
+import com.garfiec.librechat.core.data.relais.decodeData
+import com.garfiec.librechat.core.data.relais.encodeData
+import com.garfiec.librechat.core.data.relais.flowControlFrame
+import com.garfiec.librechat.core.data.relais.helloFrame
+import com.garfiec.librechat.core.data.relais.parseServerFrame
+import com.garfiec.librechat.core.data.relais.repErr
+import com.garfiec.librechat.core.data.relais.repOk
+import com.garfiec.librechat.core.data.relais.tcpCloseFrame
+import com.garfiec.librechat.core.data.relais.wifiFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import okio.ByteString.Companion.toByteString
 import org.koin.android.ext.android.inject
+import java.net.Socket
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * The relay's foreground service (09/12/2026): it holds the WebSocket to the scheduler's `/relais`
- * while the relay is open, and answers its one-shot commands. It runs only while open, so the
- * notification says what is shared. Closing ([AndroidLocalRelay.close]) stops it.
+ * The relay's foreground service (contract `docs/relais-lan.md`): it holds the WebSocket to
+ * `wss://<agent>/relais` while the relay is open, answers the server's commands, and carries the
+ * TCP flows as binary frames. It runs only while open, so the notification says what is shared.
  *
- * Scope of this build: the one-shot commands (hello, wifi_info, wifi_scan, ping, decouvrir, debit,
- * fermer). The flows (`tcp_open` and its binary frames) reply `tcp_err` for now, a documented gap.
+ * Reconnection: 1, 2, 5, then 10 s while the échéance is not passed; a new `hello` replaces the
+ * old session on the server. The échéance the server keeps in `bienvenue` has the last word.
  */
 class RelaisService : Service() {
 
@@ -52,10 +66,14 @@ class RelaisService : Service() {
     private val commands by lazy { RelaisCommands(applicationContext) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(RelayProtocol.HEARTBEAT_S, TimeUnit.SECONDS)
         .build()
+    private val flows = RelayFlows(scope)
     private var socket: WebSocket? = null
-    private var connecting: Job? = null
+    private var session: Job? = null
+    private var deadlineMs: Long = 0L
+    private var demandId: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,90 +84,146 @@ class RelaisService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (connecting == null) connecting = scope.launch { connect(intent?.getStringExtra(EXTRA_DEMAND)) }
+        if (session == null) {
+            demandId = intent?.getStringExtra(EXTRA_DEMAND)
+            deadlineMs = intent?.getLongExtra(EXTRA_DEADLINE_MS, 0L) ?: 0L
+            session = scope.launch { run() }
+        }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        socket?.close(NORMAL_CLOSURE, "relais fermé")
+        flows.closeAll()
+        socket?.close(RelayProtocol.CLOSE_NORMAL, "relais fermé")
         socket = null
         scope.cancel()
         super.onDestroy()
     }
 
-    private suspend fun connect(demandId: String?) {
-        val base = settings.schedulerUrl.first().trimEnd('/')
+    /** Connects, and reconnects while the échéance is not passed. */
+    private suspend fun run() {
+        var attempt = 0
+        while (true) {
+            val opened = connectOnce()
+            if (opened) attempt = 0
+            val wait = RelayDeadline.reconnectWaitMs(attempt, deadlineMs, System.currentTimeMillis())
+            if (wait == null) {
+                Logger.i { "Relay: échéance passée, pas de reconnexion" }
+                relay.close("échéance atteinte")
+                return
+            }
+            attempt++
+            delay(wait)
+        }
+    }
+
+    /** One WebSocket session. Returns once it is closed; true when it had opened. */
+    private suspend fun connectOnce(): Boolean {
+        val base = settings.baseUrl.first().trimEnd('/')
         if (base.isEmpty()) {
-            Logger.w { "Relay: no scheduler, not opening" }
-            stopSelf()
-            return
+            Logger.w { "Relay: no agent address, not opening" }
+            relay.close("pas d'adresse d'agent configurée")
+            return false
         }
         val wsBase = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
         val token = portal.bearer()
-        val url = "$wsBase${RelayProtocol.SOCKET_PATH}" + (demandId?.let { "?demande=$it" } ?: "")
-        val request = Request.Builder().url(url).apply {
-            if (token != null) header("Authorization", "Bearer $token")
+        val request = Request.Builder().url(wsBase + RelayProtocol.SOCKET_PATH).apply {
+            if (token != null) header(RelayProtocol.AUTH_HEADER, "Bearer $token")
         }.build()
-        socket = client.newWebSocket(request, Listener())
+        val closed = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        socket = client.newWebSocket(request, Listener(closed, hello()))
+        return closed.await()
     }
 
-    /** One WebSocket session: text frames are commands, binary frames are flow data (not yet used). */
-    private inner class Listener : WebSocketListener() {
+    /** The first frame: the phone's identity, the demand it answers, the échéance it asks, the wifi. */
+    private suspend fun hello(): String {
+        val wifi = commands.wifiBlock()
+        val expire = Instant.ofEpochMilli(RelayDeadline.requested(System.currentTimeMillis(), null, null))
+            .toString()
+        return helloFrame(
+            appareil = Build.MODEL,
+            versionApp = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+            demande = demandId,
+            expireA = expire,
+            wifi = wifi,
+        )
+    }
+
+    /** One WebSocket session's listener: text frames are the server's frames, binary ones flow data. */
+    private inner class Listener(
+        private val closed: kotlinx.coroutines.CompletableDeferred<Boolean>,
+        private val hello: String,
+    ) : WebSocketListener() {
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             Logger.i { "Relay: socket open" }
+            webSocket.send(hello)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            val command = parseCommand(text)
-            if (command == null) {
-                Logger.w { "Relay: unreadable command dropped" }
-                return
+            when (val frame = parseServerFrame(text)) {
+                null -> Logger.w { "Relay: unreadable frame dropped" }
+                is ServerFrame.Bienvenue -> Logger.i { "Relay: welcomed, expires ${frame.expireA}" }
+                is ServerFrame.Cmd -> scope.launch { answer(webSocket, frame) }
+                is ServerFrame.TcpClose -> flows.close(frame.flux)
+                is ServerFrame.Pause -> flows.pauseByServer(frame.flux, true)
+                is ServerFrame.Reprise -> flows.pauseByServer(frame.flux, false)
+                is ServerFrame.Fermer -> {
+                    relay.close("fermé par le planificateur (${frame.raison})")
+                    webSocket.close(RelayProtocol.CLOSE_NORMAL, "fermer")
+                }
+                is ServerFrame.Inconnue -> Logger.w { "Relay: unknown frame ${frame.t}" }
             }
-            scope.launch { answer(webSocket, command) }
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            // Flow data: the flows are not in this build; the bytes are dropped, not guessed at.
+            val (flux, payload) = decodeData(bytes.toByteArray()) ?: return
+            flows.write(webSocket, flux, payload)
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(code, reason)
-            relay.close("socket fermée par le planificateur")
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            flows.closeAll()
+            closed.complete(true)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             Logger.w(t) { "Relay: socket failed" }
-            relay.close("connexion au planificateur perdue")
+            flows.closeAll()
+            closed.complete(true)
         }
     }
 
-    private suspend fun answer(webSocket: WebSocket, command: RelayCommand) {
-        val reply = when (command) {
-            is RelayCommand.Hello -> replyOk(command.id, JsonPrimitive("ok"))
-            is RelayCommand.WifiInfo -> runOrErr(command.id) { commands.wifiInfo() }
-            is RelayCommand.WifiScan -> runOrErr(command.id) { commands.wifiScan() }
-            is RelayCommand.Ping -> runOrErr(command.id) { commands.ping(command.host, command.count) }
-            is RelayCommand.Decouvrir -> runOrErr(command.id) { commands.decouvrir(localAddress()) }
-            is RelayCommand.Debit -> runOrErr(command.id) { commands.debit() }
-            is RelayCommand.Fermer -> {
-                webSocket.send(replyOk(command.id, JsonPrimitive("fermé")))
-                relay.close("fermé par le planificateur")
-                return
+    /** A `cmd` from the server: runs it and sends its `rep`. */
+    private suspend fun answer(webSocket: WebSocket, cmd: ServerFrame.Cmd) {
+        val reply = when (cmd.cmd) {
+            "wifi_info" -> runOrErr(cmd.id) { commands.wifiInfo() }
+            "wifi_scan" -> runOrErr(cmd.id) { commands.wifiScan() }
+            "ping" -> runOrErr(cmd.id) {
+                commands.ping(
+                    cmd.args.string("hote") ?: throw IllegalArgumentException("hote absent"),
+                    cmd.args.int("nombre") ?: 3,
+                )
             }
-            is RelayCommand.TcpOpen, is RelayCommand.TcpClose,
-            is RelayCommand.TcpPause, is RelayCommand.TcpReprise,
-            -> replyErr(command.id, "flux non disponibles sur cette version")
-            is RelayCommand.Unknown -> replyErr(command.id, "commande inconnue : ${command.cmd}")
+            "decouvrir" -> runOrErr(cmd.id) {
+                commands.decouvrir(localAddress(), cmd.args.int("duree_s") ?: 10)
+            }
+            "debit" -> runOrErr(cmd.id) { commands.debit(cmd.args.int("duree_s") ?: 10) }
+            "tcp_open" -> flows.open(webSocket, cmd)
+            else -> repErr(cmd.id, "commande inconnue : ${cmd.cmd}")
         }
         webSocket.send(reply)
     }
 
     private suspend fun runOrErr(id: String, block: suspend () -> JsonElement): String =
         try {
-            replyOk(id, block())
+            repOk(id, block())
         } catch (e: Exception) {
             Logger.w(e) { "Relay: command failed" }
-            replyErr(id, e.message ?: "échec")
+            repErr(id, e.message ?: "échec")
         }
 
     /** The phone's IPv4 on the LAN, for the discovery: the first non-loopback address, or none. */
@@ -191,8 +265,12 @@ class RelaisService : Service() {
 
     companion object {
         const val EXTRA_DEMAND = "demande"
+        const val EXTRA_DEADLINE_MS = "echeance_ms"
         private const val CHANNEL = "relais_lan"
         private const val NOTIFICATION_ID = 4121
-        private const val NORMAL_CLOSURE = 1000
     }
 }
+
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()

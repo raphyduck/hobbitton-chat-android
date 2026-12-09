@@ -1,9 +1,12 @@
 package com.garfiec.librechat.core.data.relais
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -12,8 +15,7 @@ import kotlin.experimental.and
 private val relayJson = Json { ignoreUnknownKeys = true }
 
 /**
- * A binary data frame: 4 bytes of flow id (unsigned, big-endian), then the payload (A5). Ids are
- * kept below 2^32; the server chooses them and they grow.
+ * A binary data frame: 4 bytes of flow id (unsigned, big-endian), then the payload.
  */
 fun encodeData(stream: Int, payload: ByteArray): ByteArray {
     val out = ByteArray(RelayProtocol.FLOW_HEADER_BYTES + payload.size)
@@ -35,72 +37,119 @@ fun decodeData(frame: ByteArray): Pair<Int, ByteArray>? {
     return stream to frame.copyOfRange(RelayProtocol.FLOW_HEADER_BYTES, frame.size)
 }
 
-/** A command the server sent over the text channel, with its fields. */
-sealed interface RelayCommand {
-    val id: String
+/** A text frame the server sent, read by its `t` field. */
+sealed interface ServerFrame {
+    /** `{"t":"bienvenue","expire_a":"…"}`: the échéance the server keeps. */
+    data class Bienvenue(val expireA: String) : ServerFrame
 
-    data class Hello(override val id: String) : RelayCommand
-    data class WifiInfo(override val id: String) : RelayCommand
-    data class WifiScan(override val id: String) : RelayCommand
-    data class Ping(override val id: String, val host: String, val count: Int) : RelayCommand
-    data class TcpOpen(override val id: String, val host: String, val port: Int) : RelayCommand
-    data class TcpClose(override val id: String, val flow: Int) : RelayCommand
-    data class TcpPause(override val id: String, val flow: Int) : RelayCommand
-    data class TcpReprise(override val id: String, val flow: Int) : RelayCommand
-    data class Decouvrir(override val id: String) : RelayCommand
-    data class Debit(override val id: String) : RelayCommand
-    data class Fermer(override val id: String) : RelayCommand
-    data class Unknown(override val id: String, val cmd: String) : RelayCommand
+    /** `{"t":"cmd","id","cmd","args"}`: a command to run; [args] is the object as sent. */
+    data class Cmd(val id: String, val cmd: String, val args: JsonObject) : ServerFrame
+
+    /** `{"t":"tcp_close","flux","raison"}`: the server closes a flow. */
+    data class TcpClose(val flux: Int, val raison: String) : ServerFrame
+
+    /** `{"t":"pause","flux"}` and `{"t":"reprise","flux"}`: flow control from the server. */
+    data class Pause(val flux: Int) : ServerFrame
+    data class Reprise(val flux: Int) : ServerFrame
+
+    /** `{"t":"fermer","raison"}`: the server closes the relay; the close follows with 1000. */
+    data class Fermer(val raison: String) : ServerFrame
+
+    /** A frame with a `t` we do not know: dropped by the caller, never guessed at. */
+    data class Inconnue(val t: String) : ServerFrame
 }
 
-/** The command of a text frame, or null when the frame is not a JSON object with an id and a command. */
-fun parseCommand(text: String): RelayCommand? {
+/** The server frame of a text message, or null when it is not a JSON object with a `t`. */
+fun parseServerFrame(text: String): ServerFrame? {
     val obj = runCatching { relayJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
-    val id = obj.string("id") ?: return null
-    val cmd = obj.string(RelayProtocol.FIELD_CMD) ?: return null
-    return when (cmd) {
-        RelayProtocol.CMD_HELLO -> RelayCommand.Hello(id)
-        RelayProtocol.CMD_WIFI_INFO -> RelayCommand.WifiInfo(id)
-        RelayProtocol.CMD_WIFI_SCAN -> RelayCommand.WifiScan(id)
-        RelayProtocol.CMD_PING -> RelayCommand.Ping(
-            id,
-            host = obj.string("hote") ?: return null,
-            count = (obj.int("n") ?: 3).coerceIn(1, 10),
+    val t = obj.string("t") ?: return null
+    return when (t) {
+        "bienvenue" -> ServerFrame.Bienvenue(obj.string("expire_a") ?: return null)
+        "cmd" -> ServerFrame.Cmd(
+            id = obj.string("id") ?: return null,
+            cmd = obj.string("cmd") ?: return null,
+            args = (obj["args"] as? JsonObject) ?: JsonObject(emptyMap()),
         )
-        RelayProtocol.CMD_TCP_OPEN -> RelayCommand.TcpOpen(
-            id,
-            host = obj.string("hote") ?: return null,
-            port = obj.int("port")?.takeIf { it in 1..65535 } ?: return null,
-        )
-        RelayProtocol.CMD_TCP_CLOSE -> RelayCommand.TcpClose(id, obj.int("flux") ?: return null)
-        RelayProtocol.CMD_TCP_PAUSE -> RelayCommand.TcpPause(id, obj.int("flux") ?: return null)
-        RelayProtocol.CMD_TCP_REPRISE -> RelayCommand.TcpReprise(id, obj.int("flux") ?: return null)
-        RelayProtocol.CMD_DECOUVRIR -> RelayCommand.Decouvrir(id)
-        RelayProtocol.CMD_DEBIT -> RelayCommand.Debit(id)
-        RelayProtocol.CMD_FERMER -> RelayCommand.Fermer(id)
-        else -> RelayCommand.Unknown(id, cmd)
+        "tcp_close" -> ServerFrame.TcpClose(obj.int("flux") ?: return null, obj.string("raison").orEmpty())
+        "pause" -> ServerFrame.Pause(obj.int("flux") ?: return null)
+        "reprise" -> ServerFrame.Reprise(obj.int("flux") ?: return null)
+        "fermer" -> ServerFrame.Fermer(obj.string("raison").orEmpty())
+        else -> ServerFrame.Inconnue(t)
     }
 }
 
-/** A success reply `{id, ok:true, resultat}` (A4). */
-fun replyOk(id: String, resultat: JsonElement): String = relayJson.encodeToString(
+/** `{"t":"hello",…}`, the first frame the phone sends. [demande] is the demand id, or null. */
+fun helloFrame(
+    appareil: String,
+    versionApp: String,
+    demande: String?,
+    expireA: String,
+    wifi: JsonObject,
+): String = relayJson.encodeToString(
     JsonObject.serializer(),
     buildJsonObject {
+        put("t", "hello")
+        put("protocole", RelayProtocol.PROTOCOL_VERSION)
+        put("appareil", appareil)
+        put("version_app", versionApp)
+        put("demande", demande?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("expire_a", expireA)
+        put("wifi", wifi)
+    },
+)
+
+/** `{"t":"rep","id","ok":true,"resultat"}`: the success reply to a `cmd`. */
+fun repOk(id: String, resultat: JsonElement): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "rep")
         put("id", id)
         put("ok", true)
         put("resultat", resultat)
     },
 )
 
-/** A failure reply `{id, ok:false, erreur}` (A4). */
-fun replyErr(id: String, message: String): String = relayJson.encodeToString(
+/** `{"t":"rep","id","ok":false,"erreur"}`: the failure reply to a `cmd`, with its cause. */
+fun repErr(id: String, erreur: String): String = relayJson.encodeToString(
     JsonObject.serializer(),
     buildJsonObject {
+        put("t", "rep")
         put("id", id)
         put("ok", false)
-        put("erreur", message)
+        put("erreur", erreur)
     },
 )
+
+/** `{"t":"tcp_close","flux","raison"}`, sent by the phone when a flow ends on its side. */
+fun tcpCloseFrame(flux: Int, raison: String): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "tcp_close")
+        put("flux", flux)
+        put("raison", raison)
+    },
+)
+
+/** `{"t":"pause"|"reprise","flux"}`: the phone's flow control on a flow. */
+fun flowControlFrame(pause: Boolean, flux: Int): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", if (pause) "pause" else "reprise")
+        put("flux", flux)
+    },
+)
+
+/** `{"t":"wifi","wifi":{…}}`: the phone's network changed. */
+fun wifiFrame(wifi: JsonObject): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "wifi")
+        put("wifi", wifi)
+    },
+)
+
+/** The `dns` array of the wifi block, as a JSON array of strings. */
+fun dnsArray(dns: List<String>): JsonArray = buildJsonArray { dns.forEach { add(JsonPrimitive(it)) } }
 
 private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content

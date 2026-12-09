@@ -25,6 +25,8 @@ data class PushMessage(
      * page of a session SSH waiting on the person); an `https:` link only, else null.
      */
     val link: String? = null,
+    /** The raw `Click` of the message, whatever its scheme: a relay demand reads its own deep link here. */
+    val click: String? = null,
 )
 
 /**
@@ -62,6 +64,7 @@ fun parsePushLine(line: String): PushMessage? {
         sessionId = click?.let(::sessionOfConversationUri),
         kind = kind,
         link = click?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) },
+        click = click,
     )
 }
 
