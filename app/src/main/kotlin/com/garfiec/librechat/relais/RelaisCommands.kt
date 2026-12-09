@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -21,6 +23,8 @@ import com.garfiec.librechat.core.data.relais.securityOf
 import com.garfiec.librechat.core.data.relais.subnet24
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -44,6 +48,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import kotlin.coroutines.resume
 import kotlin.math.roundToLong
 
 /**
@@ -140,9 +145,10 @@ class RelaisCommands(private val context: Context) {
     /**
      * `decouvrir {duree_s}` → `{appareils:[{ip,mac?,nom?,services}]}`, bounded to 5-20 s. Three sources at
      * once, merged by address: ARP (`/proc/net/arp`, the MACs the kernel knows), SSDP (`M-SEARCH` on the
-     * Wi-Fi network, the names and the device types that answer) and a TCP sweep of the phone's /24 on
-     * [RelayProtocol.DISCOVERY_PORTS]. mDNS through NsdManager is not done here: its resolver takes one
-     * name at a time and its end is not bounded cleanly; the discovery is ARP + SSDP + TCP only.
+     * Wi-Fi network, the names and the device types that answer), a TCP sweep of the phone's /24 on
+     * [RelayProtocol.DISCOVERY_PORTS], and mDNS best-effort through NsdManager (the service types of
+     * [MDNS_TYPES], one resolve at a time, all bounded by the same duration). Each source is optional:
+     * a failure only drops its own answers.
      */
     suspend fun decouvrir(monAdresse: ByteArray, dureeSec: Int): JsonObject = withContext(Dispatchers.IO) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
@@ -157,6 +163,9 @@ class RelaisCommands(private val context: Context) {
                 }
                 launch(Dispatchers.IO) {
                     runCatching { sweep(network, monAdresse, found) }.onFailure { Logger.w { "Relay: balayage interrompu" } }
+                }
+                launch(Dispatchers.IO) {
+                    runCatching { mdns(found, duree * SECOND_MS) }.onFailure { Logger.w { "Relay: mDNS non lu" } }
                 }
             }
         }
@@ -240,6 +249,76 @@ class RelaisCommands(private val context: Context) {
 
     private fun tcpPingMs(network: Network, address: InetAddress): Long =
         probe(network, address, PING_PORT, PROBE_MS).let { if (it.answered) it.ms else -1L }
+
+    /**
+     * mDNS best-effort: browse each service type on the LAN, then resolve every instance found, one at a
+     * time, until [budgetMs] is spent. A resolved instance gives its host address (merged by IP), its
+     * name, and its service type. The MulticastLock is held for the whole browse and released at the end.
+     */
+    private suspend fun mdns(found: Found, budgetMs: Long) {
+        val wifi = wifiManager()
+        val lock = wifi.createMulticastLock("relais-mdns").apply { setReferenceCounted(false) }
+        lock.acquire()
+        try {
+            val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+                ?: return
+            withTimeoutOrNull(budgetMs) {
+                for (type in MDNS_TYPES) {
+                    browseAndResolve(nsd, type, found)
+                }
+            }
+        } finally {
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /** Browses one service type for the time it takes, then resolves each instance it found. */
+    private suspend fun browseAndResolve(nsd: NsdManager, type: String, found: Found) {
+        val instances = Channel<NsdServiceInfo>(Channel.UNLIMITED)
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) = Unit
+            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = instances.close()
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onServiceFound(service: NsdServiceInfo) {
+                instances.trySend(service)
+            }
+            override fun onServiceLost(service: NsdServiceInfo) = Unit
+        }
+        runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) }
+            .onFailure { return }
+        // Browse for a short window, then stop: the instances seen so far are resolved.
+        delay(MDNS_BROWSE_MS)
+        runCatching { nsd.stopServiceDiscovery(listener) }
+        instances.close()
+        for (service in generateSequence { instances.tryReceive().getOrNull() }) {
+            val resolved = resolve(nsd, service) ?: continue
+            val address = resolved.host ?: continue
+            if (!isLanAddress(address.address)) continue
+            found.update(address.hostAddress.orEmpty()) {
+                resolved.serviceName?.let { nom = it }
+                services += type.removeSuffix(".").removePrefix("_").let { "mdns/$it" }
+            }
+        }
+    }
+
+    /** Resolves one instance, or null when Android does not answer. */
+    @Suppress("DEPRECATION")
+    private suspend fun resolve(nsd: NsdManager, service: NsdServiceInfo): ResolvedService? =
+        withTimeoutOrNull(MDNS_RESOLVE_MS) {
+            suspendCancellableCoroutine { cont ->
+                nsd.resolveService(service, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                    override fun onServiceResolved(info: NsdServiceInfo) {
+                        if (cont.isActive) cont.resume(ResolvedService(info.serviceName, info.host))
+                    }
+                })
+            }
+        }
+
+    private class ResolvedService(val serviceName: String?, val host: InetAddress?)
 
     /** The ARP table: each complete entry on the LAN gives its MAC. */
     private fun readArp(found: Found) {
@@ -411,6 +490,17 @@ class RelaisCommands(private val context: Context) {
         const val SSDP_GROUP = "239.255.255.250"
         const val SSDP_PORT = 1900
         const val SSDP_BUFFER_BYTES = 2048
+        const val MDNS_BROWSE_MS = 2_000L
+        const val MDNS_RESOLVE_MS = 3_000L
+        val MDNS_TYPES = listOf(
+            "_http._tcp.",
+            "_https._tcp.",
+            "_ssh._tcp.",
+            "_smb._tcp.",
+            "_googlecast._tcp.",
+            "_ipp._tcp.",
+            "_device-info._tcp.",
+        )
         const val ARP_TABLE = "/proc/net/arp"
         const val ARP_INCOMPLETE = "0x0"
         const val ZERO_MAC = "00:00:00:00:00:00"
