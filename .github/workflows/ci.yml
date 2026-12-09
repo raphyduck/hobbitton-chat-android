@@ -40,7 +40,7 @@ jobs:
       - name: Gradle failure details
         if: failure()
         run: |
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|FAILED$|Caused by:" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do
+          grep -nE -A3 "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|FAILED$|Caused by:|Lint found|violation|issues? found|warnings? found" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do
             echo "::error file=ci.yml::$line"
           done
 
