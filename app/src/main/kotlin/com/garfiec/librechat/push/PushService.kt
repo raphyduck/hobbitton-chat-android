@@ -157,7 +157,9 @@ class PushService : Service() {
                     if (message.kind == PushKind.RELAIS_LAN) {
                         // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
                         if (isFreshDemand(message.time, System.currentTimeMillis())) {
-                            parseRelayDemand(message.text, message.click)?.let { RelaisDemandes.onDemand(applicationContext, relay, it, scope) }
+                            parseRelayDemand(message.text, message.click)?.let {
+                                RelaisDemandes.onDemand(applicationContext, relay, it, scope)
+                            }
                         }
                         continue
                     }
