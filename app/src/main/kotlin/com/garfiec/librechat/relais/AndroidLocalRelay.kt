@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 class AndroidLocalRelay(
     private val context: Context,
     private val settings: SettingsDataStore,
+    private val refusal: RelaisRefusal,
 ) : LocalRelay {
 
     private val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -74,7 +75,7 @@ class AndroidLocalRelay(
     override fun refuse() {
         val demand = _pending.value ?: return
         _pending.value = null
-        RelaisDemandes.sendRefusal(context, demand.id)
+        RelaisDemandes.sendRefusal(refusal, demand.id)
     }
 
     /** Answers the pending demand: opens for its duration, or refuses it. */
@@ -84,7 +85,7 @@ class AndroidLocalRelay(
         if (allow) {
             allow(demand.minutes)
         } else {
-            RelaisDemandes.sendRefusal(context, demand.id)
+            RelaisDemandes.sendRefusal(refusal, demand.id)
         }
     }
 

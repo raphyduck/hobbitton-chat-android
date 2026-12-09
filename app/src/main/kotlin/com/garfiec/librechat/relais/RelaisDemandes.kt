@@ -82,8 +82,8 @@ object RelaisDemandes {
         )
 
     /** Sends the refusal to the scheduler (A2). Refusing never opens the relay. */
-    fun sendRefusal(context: Context, id: String) {
-        RelaisRefusal().send(id)
+    fun sendRefusal(refusal: RelaisRefusal, id: String) {
+        refusal.send(id)
     }
 }
 
@@ -91,12 +91,13 @@ object RelaisDemandes {
  * The scheduler's side of a refusal (A2): `POST <scheduler>/relais/refus` `{id}`, with the portal's
  * bearer. The address and the token come from Koin; the token is never logged.
  */
-class RelaisRefusal : KoinComponent {
+class RelaisRefusal(
+    private val settings: EngineSettingsStore,
+    private val portal: PortalSession,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun send(id: String) {
-        val settings: EngineSettingsStore = get()
-        val portal: PortalSession = get()
         scope.launch {
             runCatching {
                 val base = settings.schedulerUrl.first().trimEnd('/')
@@ -118,6 +119,7 @@ class RelaisRefusal : KoinComponent {
 }
 
 /** The Autoriser and Refuser buttons (not exported). Refuser never opens anything. */
+@Suppress("KoinComponent") // le manifeste instancie le receiver sans paramètre : Koin lui donne ses dépendances
 class RelaisActionReceiver : BroadcastReceiver(), KoinComponent {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -126,7 +128,7 @@ class RelaisActionReceiver : BroadcastReceiver(), KoinComponent {
         when (intent.action) {
             // Autoriser opens for the duration the demand asked, through the relay's one path.
             RelaisDemandes.ACTION_ALLOW -> get<AndroidLocalRelay>().allow(minutes)
-            RelaisDemandes.ACTION_REFUSE -> RelaisRefusal().send(id)
+            RelaisDemandes.ACTION_REFUSE -> get<RelaisRefusal>().send(id)
         }
     }
 }

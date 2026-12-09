@@ -7,6 +7,7 @@ import com.garfiec.librechat.core.logging.DiagnosticLogShare
 import com.garfiec.librechat.core.network.api.SchedulerApi
 import com.garfiec.librechat.diagnostics.AndroidDiagnosticLogShare
 import com.garfiec.librechat.relais.AndroidLocalRelay
+import com.garfiec.librechat.relais.RelaisRefusal
 import com.garfiec.librechat.shared.engine.relais.EngineLocalNetworkViewModel
 import com.garfiec.librechat.shared.engine.relais.LocalRelay
 import com.garfiec.librechat.shared.engine.voice.EngineVoiceViewModel
@@ -31,7 +32,8 @@ val platformModule = module {
     single<VoiceRooms> { VoiceRooms { get<SchedulerApi>().voiceRoom() } }
     viewModel { EngineVoiceViewModel(rooms = getOrNull(), link = getOrNull()) }
     // The local relay (09/12/2026): one instance, shared by the screen, the demand's buttons and the service.
-    single { AndroidLocalRelay(androidContext(), get()) }
+    single { RelaisRefusal(get(), get()) }
+    single { AndroidLocalRelay(androidContext(), get(), get()) }
     single<LocalRelay> { get<AndroidLocalRelay>() }
     viewModel {
         val relay = get<AndroidLocalRelay>()
