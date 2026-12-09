@@ -19,6 +19,7 @@ import com.garfiec.librechat.core.data.relais.ServerFrame
 import com.garfiec.librechat.core.data.relais.decodeData
 import com.garfiec.librechat.core.data.relais.helloFrame
 import com.garfiec.librechat.core.data.relais.parseServerFrame
+import com.garfiec.librechat.core.data.relais.remainingMinutes
 import com.garfiec.librechat.core.data.relais.repErr
 import com.garfiec.librechat.core.data.relais.repOk
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
@@ -69,6 +70,13 @@ class RelaisService : Service() {
     private var deadlineMs: Long = 0L
     private var demandId: String? = null
 
+    /** The Wi-Fi name shown in the notification, read when the relay opens (null when Android hides it). */
+    private var ssid: String? = null
+
+    /** The last command the server sent, shown in the notification. */
+    private var lastAction: String? = null
+    private var ticker: Job? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -79,6 +87,11 @@ class RelaisService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            // Arrêter, depuis la notification : ferme le relais (socket, flux, réseau) et s'arrête.
+            ACTION_STOP -> {
+                relay.close("arrêté par la personne")
+                stopSelf()
+            }
             // Autoriser, depuis la notification : ouvre pour la durée choisie, puis démarre la session.
             RelaisDemandes.ACTION_ALLOW -> {
                 val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
@@ -103,7 +116,17 @@ class RelaisService : Service() {
     }
 
     private fun startSession() {
-        if (session == null) session = scope.launch { run() }
+        if (session != null) return
+        ssid = relay.currentWifi().first?.removeSurrounding("\"")
+        updateNotification()
+        // The notification's minutes move on once a minute; the last action is refreshed at each command.
+        ticker = scope.launch {
+            while (true) {
+                delay(MINUTE_MS)
+                updateNotification()
+            }
+        }
+        session = scope.launch { run() }
     }
 
     override fun onDestroy() {
@@ -215,6 +238,8 @@ class RelaisService : Service() {
 
     /** A `cmd` from the server: runs it and sends its `rep`. */
     private suspend fun answer(webSocket: WebSocket, cmd: ServerFrame.Cmd) {
+        lastAction = cmd.cmd
+        updateNotification()
         val reply = when (cmd.cmd) {
             "wifi_info" -> runOrErr(cmd.id) { commands.wifiInfo() }
             "wifi_scan" -> runOrErr(cmd.id) { commands.wifiScan() }
@@ -256,16 +281,7 @@ class RelaisService : Service() {
                 NotificationChannel(CHANNEL, "Relais réseau local", NotificationManager.IMPORTANCE_LOW),
             )
         }
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
-            PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Réseau local ouvert")
-            .setContentText("Un agent peut atteindre le réseau du téléphone")
-            .setOngoing(true)
-            .setContentIntent(open)
-            .build()
+        val notification = buildNotification()
         // specialUse exists from Android 14 only (minSdk is 26): below it the type is not passed.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceCompat.startForeground(
@@ -279,12 +295,47 @@ class RelaisService : Service() {
         }
     }
 
+    /** Re-posts the notification: the minutes left, the Wi-Fi, the last action. Silent (channel LOW). */
+    private fun updateNotification() {
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    /**
+     * The permanent notification: what is open (Wi-Fi name, minutes left), the last action, and « Arrêter »
+     * which closes the relay. Before the échéance is known (a first start), only the title shows.
+     */
+    private fun buildNotification(): Notification {
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+            PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+        val stop = PendingIntent.getService(
+            this,
+            STOP_REQUEST,
+            Intent(this, RelaisService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val minutes = if (deadlineMs > 0) remainingMinutes(deadlineMs, System.currentTimeMillis()) else 0
+        val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
+        val text = if (deadlineMs > 0) "Ouvert sur $where, encore $minutes min" else "Ouverture en cours"
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("Relais réseau local")
+            .setContentText(text)
+            .setSubText(lastAction?.let { "Dernière action : $it" })
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(0, "Arrêter", stop)
+            .build()
+    }
+
     companion object {
         const val EXTRA_DEMAND = "demande"
         const val EXTRA_DEADLINE_MS = "echeance_ms"
+        const val ACTION_STOP = "com.garfiec.librechat.relais.STOP"
         private const val MINUTE_MS = 60_000L
         private const val CHANNEL = "relais_lan"
         private const val NOTIFICATION_ID = 4121
+        private const val STOP_REQUEST = 3
     }
 }
 
