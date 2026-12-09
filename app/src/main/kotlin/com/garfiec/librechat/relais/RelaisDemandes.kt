@@ -23,7 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
+import org.koin.core.component.get
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -80,6 +80,7 @@ object RelaisDemandes {
                 .putExtra(EXTRA_MINUTES, demand.minutes),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+
     /** Sends the refusal to the scheduler (A2). Refusing never opens the relay. */
     fun sendRefusal(context: Context, id: String) {
         RelaisRefusal().send(id)
@@ -91,11 +92,11 @@ object RelaisDemandes {
  * bearer. The address and the token come from Koin; the token is never logged.
  */
 class RelaisRefusal : KoinComponent {
-    private val settings: EngineSettingsStore by inject()
-    private val portal: PortalSession by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun send(id: String) {
+        val settings: EngineSettingsStore = get()
+        val portal: PortalSession = get()
         scope.launch {
             runCatching {
                 val base = settings.schedulerUrl.first().trimEnd('/')
@@ -118,14 +119,13 @@ class RelaisRefusal : KoinComponent {
 
 /** The Autoriser and Refuser buttons (not exported). Refuser never opens anything. */
 class RelaisActionReceiver : BroadcastReceiver(), KoinComponent {
-    private val relay: AndroidLocalRelay by inject()
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID) ?: return
         val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
         when (intent.action) {
             // Autoriser opens for the duration the demand asked, through the relay's one path.
-            RelaisDemandes.ACTION_ALLOW -> relay.allow(minutes)
+            RelaisDemandes.ACTION_ALLOW -> get<AndroidLocalRelay>().allow(minutes)
             RelaisDemandes.ACTION_REFUSE -> RelaisRefusal().send(id)
         }
     }

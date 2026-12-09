@@ -55,9 +55,10 @@ class RelaisCommands(private val context: Context) {
             ?: throw IllegalStateException("pas de Wi-Fi sur ce téléphone")
         // startScan is asked for; the system may refuse (false): the cached results are then read as they are.
         // The scan needs the location permission (asked at first use): without it, the reply says so.
-        if (ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.ACCESS_FINE_LOCATION) !=
-            PackageManager.PERMISSION_GRANTED
-        ) throw IllegalStateException("autorisation de localisation absente : le scan Wi-Fi est refusé")
+        val localisation = ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (localisation != PackageManager.PERMISSION_GRANTED) {
+            throw IllegalStateException("autorisation de localisation absente : le scan Wi-Fi est refusé")
+        }
         if (!wifi.startScan()) throw IllegalStateException("le système a refusé le scan Wi-Fi")
         val results: List<ScanResult> = wifi.scanResults.orEmpty()
         buildJsonArray {
