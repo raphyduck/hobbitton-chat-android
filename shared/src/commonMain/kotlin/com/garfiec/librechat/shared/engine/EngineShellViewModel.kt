@@ -91,6 +91,8 @@ class EngineShellViewModel(
     private val notifier: AttentionNotifier? = null,
     /** Who the portal says is signed in, for the drawer's foot (lot 3). Null without the engine graph. */
     private val scheduler: SchedulerRepository? = null,
+    /** The phone's local relay (09/12/2026): null without it, and the Settings row is then hidden. */
+    val localRelayAvailable: Boolean = false,
     /** The phone's share sheet for the diagnostic log (Settings → Plateforme, 20/10/2026). Null in tests. */
     private val diagnostics: DiagnosticLogShare? = null,
     /** The tails of the conversations kept on this device: forgotten at sign-out (26/10/2026). */

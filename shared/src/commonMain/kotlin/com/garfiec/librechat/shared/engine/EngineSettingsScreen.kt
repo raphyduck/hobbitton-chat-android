@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -95,6 +96,8 @@ import com.garfiec.librechat.shared.resources.engine_settings_attention
 import com.garfiec.librechat.shared.resources.engine_settings_attention_hint
 import com.garfiec.librechat.shared.resources.engine_settings_back
 import com.garfiec.librechat.shared.resources.engine_settings_budget
+import com.garfiec.librechat.shared.resources.engine_settings_local_network
+import com.garfiec.librechat.shared.resources.engine_settings_local_network_hint
 import com.garfiec.librechat.shared.resources.engine_settings_budget_hint
 import com.garfiec.librechat.shared.resources.engine_settings_cancel
 import com.garfiec.librechat.shared.resources.engine_settings_default_model
@@ -203,6 +206,8 @@ internal fun EngineSettingsScreen(
     onLocalDictation: (Boolean) -> Unit = {},
     onChatFontSize: (ChatFontSize) -> Unit = {},
     onOpenBudget: () -> Unit = {},
+    /** The relay's row (09/12/2026): null on a build without the relay, the row is then hidden. */
+    onOpenLocalNetwork: (() -> Unit)? = null,
     onDefaultModel: (String?) -> Unit = {},
     onLanguage: (AppLanguage) -> Unit = {},
     onShareDiagnostics: () -> Unit = {},
@@ -236,6 +241,7 @@ internal fun EngineSettingsScreen(
             onOpenInstructions = onOpenInstructions,
             onOpenUsage = onOpenUsage,
             onOpenBudget = onOpenBudget,
+            onOpenLocalNetwork = onOpenLocalNetwork,
             onThemeMode = onThemeMode,
             onChatFontSize = onChatFontSize,
             onAttentionSound = onAttentionSound,
@@ -481,6 +487,16 @@ private fun SettingsBody(
                 onClick = onOpenBudget,
                 modifier = Modifier.testTag("settings_budget"),
             )
+            onOpenLocalNetwork?.let { open ->
+                SectionDivider()
+                NavigationRow(
+                    icon = Icons.Outlined.Wifi,
+                    headline = stringResource(Res.string.engine_settings_local_network),
+                    supporting = stringResource(Res.string.engine_settings_local_network_hint),
+                    onClick = open,
+                    modifier = Modifier.testTag("settings_local_network"),
+                )
+            }
         }
         Spacer(Modifier.height(GROUP_GAP))
 

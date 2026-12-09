@@ -168,4 +168,18 @@
     <string name="engine_settings_lock_delay">Verrouiller après</string>
     <string name="engine_settings_lock_delay_now">Aussitôt</string>
     <string name="engine_settings_lock_delay_minutes">%1$d min</string>
+    <string name="engine_relay_title">Réseau local</string>
+    <string name="engine_relay_closed">Fermé. Aucun agent ne peut joindre votre réseau.</string>
+    <string name="engine_relay_open">Ouvert. Encore %1$d min.</string>
+    <string name="engine_relay_close">Fermer maintenant</string>
+    <string name="engine_relay_duration">Durée : %1$d min</string>
+    <string name="engine_relay_pending">%1$s demande à joindre votre réseau local : %2$s</string>
+    <string name="engine_relay_allow">Autoriser</string>
+    <string name="engine_relay_refuse">Refuser</string>
+    <string name="engine_relay_trusted">Réseaux de confiance</string>
+    <string name="engine_relay_trusted_none">Aucun réseau de confiance pour l'instant.</string>
+    <string name="engine_relay_trusted_add">Faire confiance à ce réseau</string>
+    <string name="engine_relay_last_action">Dernière action : %1$s</string>
+    <string name="engine_settings_local_network">Réseau local</string>
+    <string name="engine_settings_local_network_hint">Laisser un agent joindre votre réseau domestique un moment</string>
 </resources>

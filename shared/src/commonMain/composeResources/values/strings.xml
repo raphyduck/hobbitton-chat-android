@@ -168,4 +168,18 @@
     <string name="engine_settings_lock_delay">Lock after</string>
     <string name="engine_settings_lock_delay_now">At once</string>
     <string name="engine_settings_lock_delay_minutes">%1$d min</string>
+    <string name="engine_relay_title">Local network</string>
+    <string name="engine_relay_closed">Closed. No agent can reach your network.</string>
+    <string name="engine_relay_open">Open. %1$d min left.</string>
+    <string name="engine_relay_close">Close now</string>
+    <string name="engine_relay_duration">Duration: %1$d min</string>
+    <string name="engine_relay_pending">%1$s asks to reach your local network: %2$s</string>
+    <string name="engine_relay_allow">Allow</string>
+    <string name="engine_relay_refuse">Refuse</string>
+    <string name="engine_relay_trusted">Trusted networks</string>
+    <string name="engine_relay_trusted_none">No trusted network yet.</string>
+    <string name="engine_relay_trusted_add">Trust this network</string>
+    <string name="engine_relay_last_action">Last action: %1$s</string>
+    <string name="engine_settings_local_network">Local network</string>
+    <string name="engine_settings_local_network_hint">Let an agent reach your home network for a while</string>
 </resources>
