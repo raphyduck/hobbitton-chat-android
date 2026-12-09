@@ -330,7 +330,7 @@ class RelaisService : Service() {
         try {
             repOk(id, block())
         } catch (e: Exception) {
-            Logger.w(e) { "Relay: command failed" }
+            Logger.w { "Relay: command failed (${e::class.simpleName})" }
             repErr(id, e.message ?: "échec")
         }
 
