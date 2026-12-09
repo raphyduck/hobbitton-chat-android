@@ -11,13 +11,14 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import co.touchlab.kermit.Logger
+import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayCommand
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.parseCommand
 import com.garfiec.librechat.core.data.relais.replyErr
 import com.garfiec.librechat.core.data.relais.replyOk
-import com.garfiec.librechat.core.data.engine.EngineSettingsStore
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,7 +34,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import org.koin.android.ext.android.inject
-import java.util.concurrent.TimeUnit
 
 /**
  * The relay's foreground service (09/12/2026): it holds the WebSocket to the scheduler's `/relais`

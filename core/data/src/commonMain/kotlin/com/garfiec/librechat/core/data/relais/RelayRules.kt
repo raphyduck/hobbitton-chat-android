@@ -42,7 +42,9 @@ fun isTrustedWifi(ssid: String?, bssid: String?, trusted: Set<String>): Boolean 
     val bssidNorm = bssid?.trim()?.lowercase()
     if (!bssidNorm.isNullOrEmpty() && bssidNorm != UNKNOWN_BSSID &&
         trusted.any { it.startsWith(BSSID_PREFIX) && it.removePrefix(BSSID_PREFIX).lowercase() == bssidNorm }
-    ) return true
+    ) {
+        return true
+    }
     val name = ssid?.trim()?.removeSurrounding("\"")
     if (name.isNullOrEmpty() || name == UNKNOWN_SSID) return false
     return trusted.any { it.startsWith(SSID_PREFIX) && it.removePrefix(SSID_PREFIX) == name }
