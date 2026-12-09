@@ -153,11 +153,13 @@ class PushService : Service() {
                     val message = parsePushLine(line) ?: continue
                     remember(message.id)
                     // A relay demand (09/12/2026) is not a notification to the person: it is answered
-                    // from its own buttons, and it opens nothing by itself.
+                    // from its own buttons, or opens by itself on a trusted Wi-Fi (RelaisDemandes.onDemand).
                     if (message.kind == PushKind.RELAIS_LAN) {
                         // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
                         if (isFreshDemand(message.time, System.currentTimeMillis())) {
-                            parseRelayDemand(message.text, message.click)?.let { RelaisDemandes.show(applicationContext, relay, it) }
+                            parseRelayDemand(message.text, message.click)?.let {
+                                RelaisDemandes.onDemand(applicationContext, relay, it, scope)
+                            }
                         }
                         continue
                     }

@@ -15,10 +15,12 @@ import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDemand
 import com.garfiec.librechat.core.data.relais.RelayProtocol
+import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.net.HttpURLConnection
@@ -27,8 +29,9 @@ import java.net.URLEncoder
 
 /**
  * The demands of the relay as the person sees them (09/12/2026): a notification with Autoriser and
- * Refuser, the refusal sent back to the scheduler. A demand opens the relay only when the person
- * answers Autoriser: the notification alone never opens anything.
+ * Refuser, the refusal sent back to the scheduler. A demand opens the relay when the person answers
+ * Autoriser, or by itself on a trusted Wi-Fi (spec §1, 09/12/2026); otherwise the notification alone
+ * opens nothing.
  */
 object RelaisDemandes {
 
@@ -41,11 +44,41 @@ object RelaisDemandes {
     const val EXTRA_ID = RelaisService.EXTRA_DEMAND
     const val EXTRA_MINUTES = "minutes"
 
+    /** Délai laissé à l'ouverture automatique avant de vérifier son résultat (repli sur la notification). */
+    private const val AUTO_OPEN_CHECK_MS = 1_500L
+
+    /**
+     * Entry point for a demand from the push (spec §1, 09/12/2026). On a trusted Wi-Fi the relay
+     * opens by itself, without a tap; otherwise (or if that opening did not happen) the demand is
+     * shown with its two buttons as before.
+     *
+     * Opening from the background can fail: Android refuses a foreground-service start from the
+     * background in some states (FGS restrictions). [AndroidLocalRelay.open] then closes the relay,
+     * and the check after 1.5 s sees a state that is not Open, so the notification is shown instead.
+     * A success leaves the relay Open and shows nothing.
+     */
+    fun onDemand(
+        context: Context,
+        relay: AndroidLocalRelay,
+        demand: RelayDemand,
+        scope: CoroutineScope,
+    ) {
+        scope.launch {
+            if (relay.isOnTrustedWifi()) {
+                relay.answer(demand.id, demand.minutes, true)
+                delay(AUTO_OPEN_CHECK_MS)
+                if (relay.state.value !is LocalRelayState.Open) show(context, relay, demand)
+            } else {
+                show(context, relay, demand)
+            }
+        }
+    }
+
     /**
      * Holds the demand in the relay (it shows on the Réseau local screen, without opening anything),
      * then shows it with its two buttons. Silent on the notification when they are refused.
      */
-    fun show(context: Context, relay: AndroidLocalRelay, demand: RelayDemand) {
+    private fun show(context: Context, relay: AndroidLocalRelay, demand: RelayDemand) {
         relay.offer(PendingDemand(demand.id, demand.motif, demand.minutes, demand.demandeur))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
