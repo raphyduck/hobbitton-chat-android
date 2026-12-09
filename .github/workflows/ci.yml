@@ -33,29 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run lint
-        run: |
-          set -o pipefail
-          ./gradlew detekt :app:lint --continue 2>&1 | tee /tmp/gradle-lint.log
-
-      - name: Lint failure details
-        if: failure()
-        run: |
-          for f in app/build/reports/lint-results-debug.txt app/build/reports/lint-results-debug.xml; do
-            if [ -f "$f" ]; then
-              echo "== $f"
-              grep -nE "Error|error" "$f" | head -60 | while IFS= read -r line; do
-                echo "::error file=ci.yml::$line"
-              done
-            else
-              echo "absent: $f"
-            fi
-          done
-          ls app/build/reports/ 2>/dev/null | head -40 | while IFS= read -r line; do
-            echo "::warning file=ci.yml::reports: $line"
-          done
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED" /tmp/gradle-lint.log | head -40 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew detekt :app:lint --continue
 
       - name: Upload detekt SARIF
         if: always() && hashFiles('build/reports/detekt/merged.sarif') != ''
@@ -90,16 +68,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run tests
-        run: |
-          set -o pipefail
-          ./gradlew test 2>&1 | tee /tmp/gradle-test.log
-
-      - name: Test failure details
-        if: failure()
-        run: |
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|FAILED$|Caused by:" /tmp/gradle-test.log | head -60 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew test
 
       - name: Upload test results
         if: always()
@@ -136,16 +105,7 @@ jobs:
           PLATFORM_ENGINE_URL: ${{ vars.PLATFORM_ENGINE_URL }}
           PLATFORM_SCHEDULER_URL: ${{ vars.PLATFORM_SCHEDULER_URL }}
           PLATFORM_PORTAL_URL: ${{ vars.PLATFORM_PORTAL_URL }}
-        run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug 2>&1 | tee /tmp/gradle-android.log
-
-      - name: Android failure details
-        if: failure()
-        run: |
-          grep -nE "^e: |error:|FAILURE|Execution failed|What went wrong|> Task .* FAILED|Caused by:" /tmp/gradle-android.log | head -60 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew :app:assembleDebug
 
       - name: Upload debug APK
         id: upload_apk
