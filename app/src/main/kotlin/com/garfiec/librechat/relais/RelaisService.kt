@@ -61,7 +61,6 @@ class RelaisService : Service() {
     private val portal: PortalSession by inject()
     private val settings: EngineSettingsStore by inject()
     private val relay: AndroidLocalRelay by inject()
-    private val refusal: RelaisRefusal by inject()
     private val commands by lazy { RelaisCommands(applicationContext) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
