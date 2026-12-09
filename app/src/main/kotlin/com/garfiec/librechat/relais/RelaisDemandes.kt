@@ -119,10 +119,8 @@ class RelaisRefusal(
 }
 
 /** The Autoriser and Refuser buttons (not exported). Refuser never opens anything. */
-@Suppress("KoinComponent") // le manifeste instancie le receiver sans paramètre : Koin lui donne ses dépendances
 class RelaisActionReceiver : BroadcastReceiver(), KoinComponent {
 
-    @Suppress("koin-rules") // le manifeste instancie le receiver : il lit ses dépendances à la réception
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID) ?: return
         val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
