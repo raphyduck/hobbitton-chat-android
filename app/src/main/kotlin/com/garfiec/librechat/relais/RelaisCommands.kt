@@ -70,23 +70,10 @@ class RelaisCommands(private val context: Context) {
      */
     @Suppress("DEPRECATION")
     suspend fun wifiBlock(): JsonObject = withContext(Dispatchers.IO) {
-        requireWifiPermissions()
         // Pas de Wi-Fi : le bloc part quand même, vide (A2). Le `hello` ne doit jamais lever.
-        val network = wifiNetwork() ?: return@withContext buildJsonObject {
-            put("ssid", JsonNull)
-            put("bssid", JsonNull)
-            put("ip", JsonNull)
-            put("passerelle", JsonNull)
-            put("prefixe", JsonNull)
-            put("dns", buildJsonArray {})
-            put("rssi", JsonNull)
-            put("frequence_mhz", JsonNull)
-            put("debit_lien_mbps", JsonNull)
-        }
-        val info = wifiManager().connectionInfo ?: return@withContext buildJsonObject {
-            put("ssid", JsonNull)
-            put("bssid", JsonNull)
-        }
+        // Sans permission de localisation, Android masque le SSID : il est alors null (pas d'exception ici).
+        val network = wifiNetwork() ?: return@withContext emptyWifiBlock()
+        val info = wifiManager().connectionInfo ?: return@withContext emptyWifiBlock()
         val link = connectivity().getLinkProperties(network)
         val ipv4 = link?.linkAddresses?.firstOrNull { it.address is Inet4Address }
         val gateway = gatewayOf(network)
@@ -102,6 +89,19 @@ class RelaisCommands(private val context: Context) {
             put("frequence_mhz", number(measured(info.frequency, -1)))
             put("debit_lien_mbps", number(measured(info.linkSpeed, -1)))
         }
+    }
+
+    /** The `wifi` block with its nine keys, all null: no Wi-Fi, or nothing readable. */
+    private fun emptyWifiBlock(): JsonObject = buildJsonObject {
+        put("ssid", JsonNull)
+        put("bssid", JsonNull)
+        put("ip", JsonNull)
+        put("passerelle", JsonNull)
+        put("prefixe", JsonNull)
+        put("dns", buildJsonArray {})
+        put("rssi", JsonNull)
+        put("frequence_mhz", JsonNull)
+        put("debit_lien_mbps", JsonNull)
     }
 
     /** `wifi_info`: the same block as `hello`. */
