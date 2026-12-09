@@ -33,22 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run lint
-        shell: bash
-        run: |
-          set -o pipefail
-          ./gradlew detekt :app:lint --continue 2>&1 | tee /tmp/gradle-lint.log
-
-      - name: Failure details
-        if: failure()
-        run: |
-          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|Caused by:|> Task .* FAILED" /tmp/gradle-lint.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
-          if [ -f app/build/reports/lint-results-debug.txt ]; then
-            grep -n "Error:" app/build/reports/lint-results-debug.txt | head -40 | while IFS= read -r line; do
-              echo "::error file=ci.yml::$line"
-            done
-          fi
+        run: ./gradlew detekt :app:lint --continue
 
       - name: Upload detekt SARIF
         if: always() && hashFiles('build/reports/detekt/merged.sarif') != ''
@@ -83,23 +68,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.3.0
 
       - name: Run tests
-        shell: bash
-        run: |
-          set -o pipefail
-          ./gradlew test 2>&1 | tee /tmp/gradle-test.log
-
-      - name: Failure details
-        if: failure()
-        run: |
-          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|Caused by:|> Task .* FAILED" /tmp/gradle-test.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
-          grep -nE " FAILED$" /tmp/gradle-test.log | head -40 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
-          find . -path '*/build/test-results/test*/TEST-*.xml' -print0 | xargs -0 grep -h -B1 '<failure' 2>/dev/null | grep -o 'testcase name="[^"]*" classname="[^"]*"' | head -40 | while IFS= read -r line; do
-            echo "::error file=ci.yml::JUnit $line"
-          done
+        run: ./gradlew test
 
       - name: Upload test results
         if: always()
@@ -136,17 +105,7 @@ jobs:
           PLATFORM_ENGINE_URL: ${{ vars.PLATFORM_ENGINE_URL }}
           PLATFORM_SCHEDULER_URL: ${{ vars.PLATFORM_SCHEDULER_URL }}
           PLATFORM_PORTAL_URL: ${{ vars.PLATFORM_PORTAL_URL }}
-        shell: bash
-        run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug 2>&1 | tee /tmp/gradle-build.log
-
-      - name: Failure details
-        if: failure()
-        run: |
-          grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|Caused by:|> Task .* FAILED" /tmp/gradle-build.log | head -80 | while IFS= read -r line; do
-            echo "::error file=ci.yml::$line"
-          done
+        run: ./gradlew :app:assembleDebug
 
       - name: Upload debug APK
         id: upload_apk
