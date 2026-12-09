@@ -63,6 +63,7 @@ class PushService : Service() {
     private val notifier: AttentionNotifier by inject()
     private val connectivity: ConnectivityObserver by inject()
     private val portal: PortalSession by inject()
+    private val relay: com.garfiec.librechat.relais.AndroidLocalRelay by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
     private var listening: Job? = null
@@ -153,7 +154,7 @@ class PushService : Service() {
                     // A relay demand (09/12/2026) is not a notification to the person: it is answered
                     // from its own buttons, and it opens nothing by itself.
                     if (message.kind == PushKind.RELAIS_LAN) {
-                        parseRelayDemand(message.text)?.let { RelaisDemandes.show(applicationContext, it) }
+                        parseRelayDemand(message.text)?.let { RelaisDemandes.show(applicationContext, relay, it) }
                         continue
                     }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {

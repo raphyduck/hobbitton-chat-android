@@ -16,6 +16,7 @@ import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDemand
 import com.garfiec.librechat.core.data.relais.RelayProtocol
+import com.garfiec.librechat.shared.engine.relais.PendingDemand
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,8 +41,12 @@ object RelaisDemandes {
     const val EXTRA_ID = "demande"
     const val EXTRA_MINUTES = "minutes"
 
-    /** Shows the demand with its two buttons. Silent when the notifications are refused. */
-    fun show(context: Context, demand: RelayDemand) {
+    /**
+     * Holds the demand in the relay (it shows on the Réseau local screen, without opening anything),
+     * then shows it with its two buttons. Silent on the notification when they are refused.
+     */
+    fun show(context: Context, relay: AndroidLocalRelay, demand: RelayDemand) {
+        relay.offer(PendingDemand(demand.id, demand.motif, demand.minutes, demand.demandeur))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -75,6 +80,10 @@ object RelaisDemandes {
                 .putExtra(EXTRA_MINUTES, demand.minutes),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    /** Sends the refusal to the scheduler (A2). Refusing never opens the relay. */
+    fun sendRefusal(context: Context, id: String) {
+        RelaisRefusal().send(id)
+    }
 }
 
 /**

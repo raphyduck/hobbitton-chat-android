@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -143,7 +144,7 @@ class RelaisService : Service() {
         webSocket.send(reply)
     }
 
-    private inline fun runOrErr(id: String, block: () -> kotlinx.serialization.json.JsonElement): String =
+    private suspend fun runOrErr(id: String, block: suspend () -> JsonElement): String =
         try {
             replyOk(id, block())
         } catch (e: Exception) {
