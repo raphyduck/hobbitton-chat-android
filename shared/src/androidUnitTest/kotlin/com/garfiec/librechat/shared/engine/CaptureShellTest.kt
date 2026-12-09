@@ -113,6 +113,7 @@ private fun Settings() {
         onBack = {},
         onOpenInstructions = {},
         onOpenUsage = {},
+        onOpenLocalNetwork = {},
         onThemeMode = {},
         onSignOut = {},
         lockSection = {

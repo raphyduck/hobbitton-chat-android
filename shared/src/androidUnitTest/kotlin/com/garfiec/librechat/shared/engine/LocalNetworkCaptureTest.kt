@@ -10,6 +10,7 @@ import com.garfiec.librechat.core.ui.theme.LibreChatTheme
 import com.garfiec.librechat.shared.engine.relais.EngineLocalNetworkContent
 import com.garfiec.librechat.shared.engine.relais.LocalNetworkActions
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
+import com.garfiec.librechat.shared.engine.relais.PendingDemand
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +43,12 @@ class LocalNetworkCaptureTest {
     @Test
     fun localNetworkOpenDark() = capture("local-network-open-dark", dark = true) { Open() }
 
+    @Test
+    fun localNetworkPendingLight() = capture("local-network-pending-light", dark = false) { Pending() }
+
+    @Test
+    fun localNetworkPendingDark() = capture("local-network-pending-dark", dark = true) { Pending() }
+
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
         rule.setContent {
             LibreChatTheme(darkTheme = dark) {
@@ -66,6 +73,19 @@ private fun Closed() {
     EngineLocalNetworkContent(
         state = LocalRelayState.Closed,
         pending = null,
+        trusted = emptySet(),
+        lastAction = null,
+        canTrustCurrentNetwork = false,
+        onClose = {},
+        actions = noActions,
+    )
+}
+
+@Composable
+private fun Pending() {
+    EngineLocalNetworkContent(
+        state = LocalRelayState.Closed,
+        pending = PendingDemand(id = "d-42", motif = "vérifier la box", minutes = 30, demandeur = "Agent Eva"),
         trusted = emptySet(),
         lastAction = null,
         canTrustCurrentNetwork = false,
