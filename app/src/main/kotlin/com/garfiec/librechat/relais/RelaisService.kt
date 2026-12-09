@@ -6,6 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -18,12 +21,13 @@ import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ServerFrame
 import com.garfiec.librechat.core.data.relais.decodeData
 import com.garfiec.librechat.core.data.relais.helloFrame
+import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.parseServerFrame
 import com.garfiec.librechat.core.data.relais.remainingMinutes
 import com.garfiec.librechat.core.data.relais.repErr
-import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.repOk
 import com.garfiec.librechat.core.data.relais.string
+import com.garfiec.librechat.core.data.relais.wifiChanged
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +67,10 @@ class RelaisService : Service() {
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(RelayProtocol.HEARTBEAT_S, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
-    private val flows = RelayFlows(scope, applicationContext)
+    private val flows by lazy { RelayFlows(scope, applicationContext) }
     private var socket: WebSocket? = null
     private var session: Job? = null
     private var deadlineMs: Long = 0L
@@ -72,6 +78,10 @@ class RelaisService : Service() {
 
     /** The Wi-Fi name shown in the notification, read when the relay opens (null when Android hides it). */
     private var ssid: String? = null
+
+    /** The Wi-Fi the relay opened on (SSID, BSSID), to tell when it changes (A6). */
+    private var startWifi: Pair<String?, String?> = null to null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     /** The last command the server sent, shown in the notification. */
     private var lastAction: String? = null
@@ -94,15 +104,13 @@ class RelaisService : Service() {
             }
             // Autoriser, depuis la notification : ouvre pour la durée choisie, puis démarre la session.
             RelaisDemandes.ACTION_ALLOW -> {
+                val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID)
                 val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
-                demandId = intent.getStringExtra(EXTRA_DEMAND)
-                deadlineMs = System.currentTimeMillis() + minutes * MINUTE_MS
-                relay.allow(minutes)
-                startSession()
+                relay.answer(id, minutes, allow = true)
             }
             // Refuser : envoie le refus au planificateur ; sans relais ouvert, le service s'arrête.
             RelaisDemandes.ACTION_REFUSE -> {
-                intent.getStringExtra(RelaisDemandes.EXTRA_ID)?.let { refusal.send(it) }
+                relay.answer(intent.getStringExtra(RelaisDemandes.EXTRA_ID), 0, allow = false)
                 if (relay.state.value !is LocalRelayState.Open) stopSelf()
             }
             // Ouverture depuis l'écran (ou redémarrage) : l'échéance et la demande viennent des extras.
@@ -117,7 +125,9 @@ class RelaisService : Service() {
 
     private fun startSession() {
         if (session != null) return
-        ssid = relay.currentWifi().first?.removeSurrounding("\"")
+        startWifi = relay.currentWifi()
+        ssid = startWifi.first?.removeSurrounding("\"")
+        watchNetwork()
         updateNotification()
         // The notification's minutes move on once a minute; the last action is refreshed at each command.
         ticker = scope.launch {
@@ -129,7 +139,32 @@ class RelaisService : Service() {
         session = scope.launch { run() }
     }
 
+    /**
+     * A6: a trusted Wi-Fi that changes or is lost closes the relay (the person is told why by the
+     * closed state). The callback is unregistered in [onDestroy].
+     */
+    private fun watchNetwork() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val (now, bssid) = relay.currentWifi()
+                if (wifiChanged(startWifi.first, startWifi.second, now, bssid)) {
+                    relay.close("réseau Wi-Fi changé")
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (startWifi.first != null) relay.close("réseau perdu")
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        networkCallback = callback
+    }
+
     override fun onDestroy() {
+        networkCallback?.let { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) }
+        networkCallback = null
+        relay.close("service arrêté")
         flows.closeAll()
         socket?.close(RelayProtocol.CLOSE_NORMAL, "relais fermé")
         socket = null
@@ -155,7 +190,15 @@ class RelaisService : Service() {
     }
 
     /** One WebSocket session. Returns once it is closed; true when it had opened. */
-    private suspend fun connectOnce(): Boolean {
+    private suspend fun connectOnce(): Boolean = try {
+        connectSocket()
+    } catch (e: Exception) {
+        // A2 : une exception de préparation (adresse, jeton, Wi-Fi) ne doit pas tuer la boucle de reconnexion.
+        Logger.w(e) { "Relay: connexion impossible" }
+        false
+    }
+
+    private suspend fun connectSocket(): Boolean {
         val base = settings.baseUrl.first().trimEnd('/')
         if (base.isEmpty()) {
             Logger.w { "Relay: no agent address, not opening" }
@@ -194,8 +237,12 @@ class RelaisService : Service() {
         private val hello: String,
     ) : WebSocketListener() {
 
+        /** True once the socket opened: a close before that (refused by the server) is not a session. */
+        private var opened = false
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             Logger.i { "Relay: socket open" }
+            opened = true
             webSocket.send(hello)
         }
 
@@ -226,13 +273,19 @@ class RelaisService : Service() {
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             flows.closeAll()
-            closed.complete(true)
+            // A5: 4400/4401/4408 sont des refus du serveur : le relais se ferme, sans reconnexion.
+            if (code == RelayProtocol.CLOSE_PROTOCOLE || code == RelayProtocol.CLOSE_NON_AUTORISE ||
+                code == RelayProtocol.CLOSE_EXPIRE
+            ) {
+                relay.close("refusé par le serveur ($code)")
+            }
+            closed.complete(opened)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             Logger.w(t) { "Relay: socket failed" }
             flows.closeAll()
-            closed.complete(true)
+            closed.complete(opened)
         }
     }
 
@@ -333,7 +386,7 @@ class RelaisService : Service() {
         const val EXTRA_DEADLINE_MS = "echeance_ms"
         const val ACTION_STOP = "com.garfiec.librechat.relais.STOP"
         private const val MINUTE_MS = 60_000L
-        private const val CHANNEL = "relais_lan"
+        private const val CHANNEL = "relais_lan_ouvert"
         private const val NOTIFICATION_ID = 4121
         private const val STOP_REQUEST = 3
     }

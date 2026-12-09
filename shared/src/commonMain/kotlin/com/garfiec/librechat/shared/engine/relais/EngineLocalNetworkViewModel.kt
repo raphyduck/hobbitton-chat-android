@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.relais.bssidEntry
+import com.garfiec.librechat.core.data.relais.isReadableWifi
 import com.garfiec.librechat.core.data.relais.ssidEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,8 +61,9 @@ class EngineLocalNetworkViewModel(
         val read = currentNetwork ?: return
         viewModelScope.launch {
             val (ssid, bssid) = read()
-            val entry = bssid?.takeIf { it.isNotBlank() }?.let(::bssidEntry)
-                ?: ssid?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }?.let(::ssidEntry)
+            // B14: un SSID ou un BSSID masqué par Android (02:00:00:00:00:00, <unknown ssid>) ne fait pas une entrée.
+            val entry = bssid?.takeIf { isReadableWifi(it) }?.let(::bssidEntry)
+                ?: ssid?.takeIf { isReadableWifi(it) }?.let(::ssidEntry)
                 ?: return@launch
             s.setRelayTrustedWifi(trusted.value + entry)
         }

@@ -71,8 +71,22 @@ class RelaisCommands(private val context: Context) {
     @Suppress("DEPRECATION")
     suspend fun wifiBlock(): JsonObject = withContext(Dispatchers.IO) {
         requireWifiPermissions()
-        val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
-        val info = wifiManager().connectionInfo ?: throw IllegalStateException("Wi-Fi indisponible")
+        // Pas de Wi-Fi : le bloc part quand même, vide (A2). Le `hello` ne doit jamais lever.
+        val network = wifiNetwork() ?: return@withContext buildJsonObject {
+            put("ssid", JsonNull)
+            put("bssid", JsonNull)
+            put("ip", JsonNull)
+            put("passerelle", JsonNull)
+            put("prefixe", JsonNull)
+            put("dns", buildJsonArray {})
+            put("rssi", JsonNull)
+            put("frequence_mhz", JsonNull)
+            put("debit_lien_mbps", JsonNull)
+        }
+        val info = wifiManager().connectionInfo ?: return@withContext buildJsonObject {
+            put("ssid", JsonNull)
+            put("bssid", JsonNull)
+        }
         val link = connectivity().getLinkProperties(network)
         val ipv4 = link?.linkAddresses?.firstOrNull { it.address is Inet4Address }
         val gateway = gatewayOf(network)

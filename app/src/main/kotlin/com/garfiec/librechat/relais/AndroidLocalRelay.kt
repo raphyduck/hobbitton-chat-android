@@ -46,24 +46,38 @@ class AndroidLocalRelay(
     private var deadlineMs: Long = 0L
     private var timer: Job? = null
 
-    /** The demand the open relay answers, if it was opened from a push (null for a manual opening). */
-    private var answeredDemand: String? = null
+    /**
+     * The one door for a demand's answer (notification or screen): [allow] opens the relay for
+     * [minutes] (clamped to the spec's 2 h) and carries [demandId] in the service's hello; refusing
+     * sends the refusal and never opens. A demand already answered (no longer pending) is ignored.
+     */
+    fun answer(demandId: String?, minutes: Int, allow: Boolean) {
+        val current = _pending.value?.takeIf { it.id == demandId }
+        if (current != null) _pending.value = null
+        if (!allow) {
+            if (demandId != null) RelaisDemandes.sendRefusal(refusal, demandId)
+            return
+        }
+        // Une demande qui n'est plus en attente (expirée, déjà traitée) ouvre sans demande (contrat).
+        open(minutes, current?.id)
+    }
 
-    /** Opens the relay for [minutes] (clamped to the spec's 2 h). A second call while open is a no-op. */
-    override fun allow(minutes: Int) {
+    /** Opens the relay for [minutes]. A second call while open is a no-op. */
+    private fun open(minutes: Int, demandId: String?) {
         if (_state.value is LocalRelayState.Open) return
         val granted = minutes.coerceIn(1, RelayProtocol.MAX_MINUTES)
         deadlineMs = System.currentTimeMillis() + granted * MINUTE_MS
-        // The demand the person answered (held in _pending, or none for a manual opening).
-        answeredDemand = _pending.value?.id
         // Posé à l'instant, pas dans le launch : un second appel tout de suite passe la garde.
         _state.value = LocalRelayState.Open(granted, trusted = false)
         scope.launch {
             _state.value = LocalRelayState.Open(granted, trusted = isTrustedNow())
-            startService()
+            startService(demandId)
             startTimer()
         }
     }
+
+    /** Opens from the screen, with no demand. */
+    override fun allow(minutes: Int) = open(minutes, null)
 
     /** The person's and the scheduler's close, the sign-out, the app's stop: one path. */
     override fun close(reason: String) {
@@ -87,30 +101,12 @@ class AndroidLocalRelay(
     override fun answerPending(allow: Boolean) {
         val demand = _pending.value ?: return
         _pending.value = null
-        if (allow) {
-            allow(demand.minutes)
-        } else {
-            RelaisDemandes.sendRefusal(refusal, demand.id)
-        }
+        answer(demand.id, demand.minutes, allow)
     }
 
     /** A demand arrived from the push: held until the person answers. */
     fun offer(demand: PendingDemand) {
         _pending.value = demand
-    }
-
-    /** Called by the service when the trusted Wi-Fi changes (the relay's network rule). */
-    fun onNetworkChanged(ssid: String?, bssid: String?) {
-        val open = _state.value as? LocalRelayState.Open ?: return
-        scope.launch {
-            val trusted = trustedFor(ssid, bssid)
-            if (!trusted && open.trusted) {
-                // Trusted Wi-Fi left: the relay closes, the person is told why.
-                close("réseau de confiance quitté")
-            } else {
-                _state.value = open.copy(trusted = trusted)
-            }
-        }
     }
 
     private fun startTimer() {
@@ -129,9 +125,9 @@ class AndroidLocalRelay(
     }
 
     /** Starts the service with the demand it answers and the échéance, so its `hello` asks the right one. */
-    private fun startService() {
+    private fun startService(demandId: String?) {
         val intent = Intent(context, RelaisService::class.java)
-            .putExtra(RelaisService.EXTRA_DEMAND, answeredDemand)
+            .putExtra(RelaisService.EXTRA_DEMAND, demandId)
             .putExtra(RelaisService.EXTRA_DEADLINE_MS, deadlineMs)
         ContextCompat.startForegroundService(context, intent)
     }

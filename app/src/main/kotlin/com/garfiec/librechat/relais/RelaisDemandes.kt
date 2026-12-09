@@ -32,8 +32,8 @@ import java.net.URLEncoder
  */
 object RelaisDemandes {
 
-    private const val CHANNEL = "relais_lan"
-    private const val NOTIFICATION_ID = 4120
+    private const val CHANNEL = "relais_lan_demande"
+    internal const val NOTIFICATION_ID = 4120
     const val ACTION_ALLOW = "com.garfiec.librechat.relais.ALLOW"
     const val ACTION_REFUSE = "com.garfiec.librechat.relais.REFUSE"
 
@@ -65,7 +65,8 @@ object RelaisDemandes {
             .setContentText("Eva demande l'accès à ton réseau local : ${demand.motif}")
             .setSubText("${demand.demandeur} · ${demand.minutes} min")
             .setAutoCancel(true)
-            .addAction(0, "Autoriser", action(context, ACTION_ALLOW, demand, 1))
+            .setTimeoutAfter(RelayProtocol.DEMAND_TTL_S * 1000)
+            .addAction(0, "Accepter", action(context, ACTION_ALLOW, demand, 1))
             .addAction(0, "Refuser", action(context, ACTION_REFUSE, demand, 2))
             .build()
         manager.notify(NOTIFICATION_ID, notification)
@@ -90,8 +91,9 @@ object RelaisDemandes {
 }
 
 /**
- * The scheduler's side of a refusal (A2): `POST <scheduler>/relais/refus` `{id}`, with the portal's
- * bearer. The address and the token come from Koin; the token is never logged.
+ * The scheduler's side of a refusal: `POST <agent>/relais/demande/{id}/refus`, with the portal's
+ * bearer (contrat `docs/relais-lan.md`, 204 ou 404). The address and the token come from Koin; the
+ * token is never logged. Redirections not followed (B9): the bearer must not leave the agent.
  */
 class RelaisRefusal(
     private val settings: EngineSettingsStore,
@@ -107,6 +109,7 @@ class RelaisRefusal(
                 val path = RelayProtocol.REFUS_PATH_FORMAT.format(URLEncoder.encode(id, "UTF-8"))
                 val connection = URL("$base$path").openConnection() as HttpURLConnection
                 try {
+                    connection.instanceFollowRedirects = false
                     connection.requestMethod = "POST"
                     connection.setRequestProperty("Content-Length", "0")
                     portal.bearer()?.let { connection.setRequestProperty(RelayProtocol.AUTH_HEADER, "Bearer $it") }
