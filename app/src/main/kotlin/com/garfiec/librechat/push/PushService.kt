@@ -21,7 +21,10 @@ import com.garfiec.librechat.core.common.network.ConnectivityObserver
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
 import com.garfiec.librechat.core.data.engine.attentionWatcherRunning
+import com.garfiec.librechat.core.data.engine.PushKind
 import com.garfiec.librechat.core.data.engine.parsePushLine
+import com.garfiec.librechat.core.data.relais.parseRelayDemand
+import com.garfiec.librechat.relais.RelaisDemandes
 import com.garfiec.librechat.core.data.engine.shouldNotifyPush
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.scheduler.SchedulerRepository
@@ -147,6 +150,12 @@ class PushService : Service() {
                     received = true
                     val message = parsePushLine(line) ?: continue
                     remember(message.id)
+                    // A relay demand (09/12/2026) is not a notification to the person: it is answered
+                    // from its own buttons, and it opens nothing by itself.
+                    if (message.kind == PushKind.RELAIS_LAN) {
+                        parseRelayDemand(message.text)?.let { RelaisDemandes.show(applicationContext, it) }
+                        continue
+                    }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
                         (notifier as? AndroidAttentionNotifier)?.showPush(message)
                     }

@@ -22,6 +22,7 @@ import java.io.File
 class AndroidDeviceSession(
     private val context: Context,
     private val diagnostics: DiagnosticLogRepository,
+    private val relay: com.garfiec.librechat.relais.AndroidLocalRelay,
 ) : DeviceSession {
 
     override fun onSignedIn() = PushService.start(context)
@@ -37,6 +38,9 @@ class AndroidDeviceSession(
                 loader.diskCache?.clear()
             }
         }.onFailure { Logger.w(it) { "Sign-out: the image cache could not be cleared" } }
+        // The local relay is the phone's network to the LAN: a sign-out ends it at once (09/12/2026).
+        runCatching { relay.close("déconnexion") }
+            .onFailure { Logger.w(it) { "Sign-out: the local relay could not be closed" } }
         runCatching { diagnostics.clear() }
             .onFailure { Logger.w(it) { "Sign-out: the diagnostic log could not be cleared" } }
         Unit
