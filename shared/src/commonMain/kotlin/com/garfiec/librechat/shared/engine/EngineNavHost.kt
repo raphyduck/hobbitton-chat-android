@@ -122,6 +122,7 @@ fun EngineNavHost(
                             host = addresses?.baseUrl?.let(CleartextPolicy::hostOf),
                         )
                         EngineMainLayout(
+                            localRelayAvailable = localRelayAvailable,
                             unlocked = unlocked,
                             chats = chats,
                             allChats = allChats,
@@ -179,6 +180,7 @@ fun EngineNavHost(
  */
 @Composable
 private fun EngineMainLayout(
+    localRelayAvailable: Boolean,
     unlocked: Boolean,
     chats: EngineChatsState,
     allChats: EngineChatsState,
@@ -395,7 +397,7 @@ private fun EngineMainLayout(
                     onOpenInstructions = { navigator.openInstructions() },
                     onOpenUsage = { navigator.openUsage() },
                     onOpenBudget = { navigator.openBudget() },
-                    onOpenLocalNetwork = if (viewModel.localRelayAvailable) ({ navigator.openLocalNetwork() }) else null,
+                    onOpenLocalNetwork = if (localRelayAvailable) ({ navigator.openLocalNetwork() }) else null,
                     onThemeMode = onThemeMode,
                     onChatFontSize = onChatFontSize,
                     onAttentionSound = onAttentionSound,
