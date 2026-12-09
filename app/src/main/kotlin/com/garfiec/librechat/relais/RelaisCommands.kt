@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ScanThrottle
@@ -34,6 +35,8 @@ class RelaisCommands(private val context: Context) {
     fun wifiInfo(): JsonElement {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             ?: throw IllegalStateException("pas de Wi-Fi sur ce téléphone")
+        // connectionInfo hides the SSID and BSSID without the location permission: the reply says so.
+        requireWifiPermissions()
         val info = wifi.connectionInfo ?: throw IllegalStateException("Wi-Fi indisponible")
         return buildJsonObject {
             put("ssid", info.ssid)
@@ -55,10 +58,7 @@ class RelaisCommands(private val context: Context) {
             ?: throw IllegalStateException("pas de Wi-Fi sur ce téléphone")
         // startScan is asked for; the system may refuse (false): the cached results are then read as they are.
         // The scan needs the location permission (asked at first use): without it, the reply says so.
-        val localisation = ContextCompat.checkSelfPermission(context.applicationContext, Manifest.permission.ACCESS_FINE_LOCATION)
-        if (localisation != PackageManager.PERMISSION_GRANTED) {
-            throw IllegalStateException("autorisation de localisation absente : le scan Wi-Fi est refusé")
-        }
+        requireWifiPermissions()
         if (!wifi.startScan()) throw IllegalStateException("le système a refusé le scan Wi-Fi")
         val results: List<ScanResult> = wifi.scanResults.orEmpty()
         buildJsonArray {
@@ -130,5 +130,21 @@ class RelaisCommands(private val context: Context) {
         const val PING_PORT = 80
         const val CONNECT_TIMEOUT_MS = 800
         const val NANOS_PER_MS = 1_000_000L
+    }
+
+    /**
+     * The Wi-Fi reads (SSID, BSSID, scan) need the location permission, asked at first use (A4), and
+     * from Android 13 the nearby-devices one. Without them the reply says so, rather than a hidden SSID.
+     */
+    private fun requireWifiPermissions() {
+        val app = context.applicationContext
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            throw IllegalStateException("permission Wi-Fi non accordée : localisation absente")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(app, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+        ) {
+            throw IllegalStateException("permission Wi-Fi non accordée : appareils à proximité absents")
+        }
     }
 }
