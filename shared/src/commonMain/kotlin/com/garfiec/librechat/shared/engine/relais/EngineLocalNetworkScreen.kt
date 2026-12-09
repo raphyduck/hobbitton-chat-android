@@ -59,6 +59,9 @@ fun EngineLocalNetworkScreen(
     val pending by viewModel.pending.collectAsState()
     val trusted by viewModel.trusted.collectAsState()
     val lastAction by viewModel.lastAction.collectAsState()
+    // Les permissions Wi-Fi (localisation, appareils à proximité) passent avant ce qui lit le réseau :
+    // un refus n'empêche pas d'ouvrir, le SSID manque seulement dans les réseaux de confiance (A7).
+    val wifi = rememberWifiPermissionGate()
     EngineLocalNetworkContent(
         state = state,
         pending = pending,
@@ -67,11 +70,13 @@ fun EngineLocalNetworkScreen(
         canTrustCurrentNetwork = viewModel.canTrustCurrentNetwork,
         onClose = onClose,
         actions = LocalNetworkActions(
-            allow = viewModel::allow,
+            allow = { minutes -> wifi.request { viewModel.allow(minutes) } },
             close = viewModel::close,
             refuse = viewModel::refuse,
-            answerPending = viewModel::answerPending,
-            trustCurrentNetwork = viewModel::addCurrentNetwork,
+            answerPending = { accept ->
+                if (accept) wifi.request { viewModel.answerPending(true) } else viewModel.answerPending(false)
+            },
+            trustCurrentNetwork = { wifi.request { viewModel.addCurrentNetwork() } },
         ),
         modifier = modifier,
     )

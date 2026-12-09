@@ -303,7 +303,7 @@ class RelaisService : Service() {
                 )
             }
             "decouvrir" -> runOrErr(cmd.id) {
-                commands.decouvrir(localAddress(), cmd.args.int("duree_s") ?: 10)
+                commands.decouvrir(cmd.args.int("duree_s") ?: 10)
             }
             "debit" -> runOrErr(cmd.id) { commands.debit(cmd.args.int("duree_s") ?: 10) }
             "tcp_open" -> flows.open(webSocket, cmd)
@@ -319,14 +319,6 @@ class RelaisService : Service() {
             Logger.w(e) { "Relay: command failed" }
             repErr(id, e.message ?: "échec")
         }
-
-    /** The phone's IPv4 on the LAN, for the discovery: the first non-loopback address, or none. */
-    private fun localAddress(): ByteArray {
-        val address = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
-        return address?.address ?: throw IllegalStateException("pas d'adresse locale")
-    }
 
     private fun goForeground() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

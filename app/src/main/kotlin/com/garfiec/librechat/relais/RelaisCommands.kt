@@ -164,8 +164,10 @@ class RelaisCommands(private val context: Context) {
      * [MDNS_TYPES], one resolve at a time, all bounded by the same duration). Each source is optional:
      * a failure only drops its own answers.
      */
-    suspend fun decouvrir(monAdresse: ByteArray, dureeSec: Int): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun decouvrir(dureeSec: Int): JsonObject = withContext(Dispatchers.IO) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
+        // L'IPv4 du téléphone sur ce réseau, lue comme wifiBlock (B10) : pas la première interface venue.
+        val monAdresse = ipv4Of(network) ?: throw IllegalStateException("pas d'adresse IPv4 sur le Wi-Fi")
         val duree = dureeSec.coerceIn(MIN_DISCOVERY_S, MAX_DISCOVERY_S)
         val found = Found()
         val deadline = System.currentTimeMillis() + duree * SECOND_MS
@@ -222,14 +224,13 @@ class RelaisCommands(private val context: Context) {
         }
     }
 
-    /** Resolves [host] on the Wi-Fi network. Every address must be on the LAN; the first one is used. */
-    private fun lanAddress(network: Network, host: String): InetAddress {
-        val all = network.getAllByName(host).toList()
-        if (all.isEmpty() || all.any { !isLanAddress(it.address) }) {
-            throw IllegalStateException("hôte hors du réseau local")
-        }
-        return all.first()
-    }
+    /**
+     * Resolves [host] on the Wi-Fi network and takes the first address that is on the LAN (B12): an
+     * address off the LAN in the list is skipped, not fatal. No LAN address at all is a refusal.
+     */
+    private fun lanAddress(network: Network, host: String): InetAddress =
+        network.getAllByName(host).firstOrNull { isLanAddress(it.address) }
+            ?: throw IllegalStateException("hôte hors du réseau local")
 
     /** `/system/bin/ping -c N -W 2 ip`, read for its replies. Null when the binary cannot run or gives no summary. */
     private suspend fun runSystemPing(ip: String, count: Int): List<Long>? = coroutineScope {
@@ -303,10 +304,14 @@ class RelaisCommands(private val context: Context) {
         }
         runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) }
             .onFailure { return }
-        // Browse for a short window, then stop: the instances seen so far are resolved.
-        delay(MDNS_BROWSE_MS)
-        runCatching { nsd.stopServiceDiscovery(listener) }
-        instances.close()
+        // Browse for a short window, then stop: the instances seen so far are resolved. The stop
+        // runs even when the browse is cancelled (B11), or the listener stays registered.
+        try {
+            delay(MDNS_BROWSE_MS)
+        } finally {
+            runCatching { nsd.stopServiceDiscovery(listener) }
+            instances.close()
+        }
         for (service in generateSequence { instances.tryReceive().getOrNull() }) {
             val resolved = resolve(nsd, service) ?: continue
             val address = resolved.host ?: continue
@@ -368,7 +373,8 @@ class RelaisCommands(private val context: Context) {
             socket.send(DatagramPacket(request, request.size, InetAddress.getByName(SSDP_GROUP), SSDP_PORT))
             val buffer = ByteArray(SSDP_BUFFER_BYTES)
             while (System.currentTimeMillis() < deadlineMs) {
-                socket.soTimeout = (deadlineMs - System.currentTimeMillis()).toInt()
+                // Jamais 0 (délai infini) ni négatif : le temps restant peut passer sous 1 ms (B11).
+                socket.soTimeout = (deadlineMs - System.currentTimeMillis()).toInt().coerceAtLeast(1)
                 val packet = DatagramPacket(buffer, buffer.size)
                 if (!receiveSsdp(socket, packet)) return
                 ssdpAnswer(packet, found)
@@ -454,6 +460,13 @@ class RelaisCommands(private val context: Context) {
         var nom: String? = null
         val services = LinkedHashSet<String>()
     }
+
+    /** The phone's IPv4 address on this network, from its link properties, or null. */
+    private fun ipv4Of(network: Network): ByteArray? =
+        connectivity().getLinkProperties(network)
+            ?.linkAddresses
+            ?.firstOrNull { it.address is Inet4Address }
+            ?.address?.address
 
     /** The default route's IPv4 gateway on this network, or null. */
     private fun gatewayOf(network: Network): InetAddress? =

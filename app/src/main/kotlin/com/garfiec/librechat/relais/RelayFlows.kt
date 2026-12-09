@@ -113,7 +113,10 @@ class RelayFlows(
         synchronized(lock) { table[flux] }?.pausedByServer = paused
     }
 
-    /** Resolves [host] on the Wi-Fi network and connects to its first LAN address. */
+    /**
+     * Resolves [host] on the Wi-Fi network and connects to its first LAN address (B12, the same rule as
+     * `RelaisCommands.lanAddress`): an address off the LAN is skipped; none on the LAN is a refusal.
+     */
     private fun connect(network: Network, host: String, port: Int, delai: Int): Pair<Socket, InetAddress> {
         val address = network.getAllByName(host).firstOrNull { isLanAddress(it.address) }
             ?: throw IOException("hôte hors du réseau local")
