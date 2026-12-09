@@ -103,7 +103,7 @@ class RelaisRefusal(
             runCatching {
                 val base = settings.baseUrl.first().trimEnd('/')
                 if (base.isEmpty()) error("pas d'adresse d'agent configurée")
-                val path = RelayProtocol.REFUSAL_PATH_FORMAT.format(URLEncoder.encode(id, "UTF-8"))
+                val path = RelayProtocol.REFUS_PATH_FORMAT.format(URLEncoder.encode(id, "UTF-8"))
                 val connection = URL("$base$path").openConnection() as HttpURLConnection
                 try {
                     connection.requestMethod = "POST"
