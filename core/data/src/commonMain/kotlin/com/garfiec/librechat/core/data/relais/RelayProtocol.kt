@@ -57,6 +57,12 @@ object RelayProtocol {
     const val PAUSE_HIGH_BYTES = 512 * 1024
     const val RESUME_LOW_BYTES = 128 * 1024
 
+    /**
+     * Bytes the WebSocket still has to send above which a flow stops reading its TCP socket (point 7).
+     * A transfer the phone cannot push out fast enough is held in the socket, not in memory.
+     */
+    const val SEND_QUEUE_HIGH_BYTES = 1024 * 1024L
+
     /** Cap of simultaneous TCP flows through one relay. */
     const val MAX_FLOWS = 32
 

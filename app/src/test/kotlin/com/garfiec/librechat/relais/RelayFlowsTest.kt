@@ -1,5 +1,6 @@
 package com.garfiec.librechat.relais
 
+import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ServerFrame
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -158,6 +159,24 @@ class RelayFlowsTest {
         assertThat(ws.texts.count { it.contains("\"t\":\"pause\"") }).isEqualTo(1)
     }
 
+    @Test
+    fun `a full send queue holds the reader until it drains`() {
+        open(flux = 8, host = "nas", port = 445)
+        val peer = accept()
+
+        // Au-dessus du seuil : la file d'envoi est pleine, le lecteur ne lit pas le TCP.
+        ws.queued = RelayProtocol.SEND_QUEUE_HIGH_BYTES + 1L
+        peer.getOutputStream().write("retenu".toByteArray())
+        peer.getOutputStream().flush()
+        Thread.sleep(QUIET_MS)
+        assertThat(ws.binaries).isEmpty()
+
+        // Sous le seuil : les octets retenus partent.
+        ws.queued = 0L
+        ws.awaitBinaryBytes("retenu".length + FLUX_HEADER_BYTES)
+        assertThat(String(ws.binaryBytes().drop(FLUX_HEADER_BYTES).toByteArray(), Charsets.UTF_8)).isEqualTo("retenu")
+    }
+
     // --- helpers ---
 
     /** Sends `tcp_open` and returns the reply the phone wrote, parsed. */
@@ -269,7 +288,10 @@ private class RecordingWebSocket : WebSocket {
 
     override fun request(): Request = Request.Builder().url("wss://agent.test/relais").build()
 
-    override fun queueSize(): Long = 0L
+    /** The bytes the phone still has to send: set by a test to hold the reader back (case h). */
+    @Volatile var queued = 0L
+
+    override fun queueSize(): Long = queued
 
     override fun send(text: String): Boolean {
         texts += text
