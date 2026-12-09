@@ -159,11 +159,6 @@
                 android:value="Relais réseau local ouvert par une demande d'un agent, le temps convenu" />
         </service>
 
-        <!-- Les boutons Autoriser et Refuser de la demande du relais (RelaisDemandes, 09/12/2026). Pas exporté. -->
-        <receiver
-            android:name=".relais.RelaisActionReceiver"
-            android:exported="false" />
-
         <receiver
             android:name=".push.PushBootReceiver"
             android:exported="true">

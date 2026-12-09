@@ -34,6 +34,7 @@ val platformModule = module {
     // The local relay (09/12/2026): one instance, shared by the screen, the demand's buttons and the service.
     single { RelaisRefusal(get(), get()) }
     single { AndroidLocalRelay(androidContext(), get(), get()) }
+    // The service reads the relay and the refusal through Koin (inject), the same instances.
     single<LocalRelay> { get<AndroidLocalRelay>() }
     viewModel {
         val relay = get<AndroidLocalRelay>()

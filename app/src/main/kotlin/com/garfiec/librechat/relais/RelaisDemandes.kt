@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,8 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.get
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -39,7 +36,8 @@ object RelaisDemandes {
     private const val NOTIFICATION_ID = 4120
     const val ACTION_ALLOW = "com.garfiec.librechat.relais.ALLOW"
     const val ACTION_REFUSE = "com.garfiec.librechat.relais.REFUSE"
-    const val EXTRA_ID = "demande"
+    /** The demand's id on the button's intent: the same key the service reads (RelaisService.EXTRA_DEMAND). */
+    const val EXTRA_ID = RelaisService.EXTRA_DEMAND
     const val EXTRA_MINUTES = "minutes"
 
     /**
@@ -62,8 +60,9 @@ object RelaisDemandes {
         }
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("${demand.demandeur} demande le réseau local")
-            .setContentText("${demand.motif} · ${demand.minutes} min")
+            .setContentTitle("Relais réseau local")
+            .setContentText("Eva demande l'accès à ton réseau local : ${demand.motif}")
+            .setSubText("${demand.demandeur} · ${demand.minutes} min")
             .setAutoCancel(true)
             .addAction(0, "Autoriser", action(context, ACTION_ALLOW, demand, 1))
             .addAction(0, "Refuser", action(context, ACTION_REFUSE, demand, 2))
@@ -71,11 +70,12 @@ object RelaisDemandes {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    /** The button's intent goes to [RelaisService] (foreground start), which answers it. Not exported. */
     private fun action(context: Context, name: String, demand: RelayDemand, request: Int): PendingIntent =
-        PendingIntent.getBroadcast(
+        PendingIntent.getForegroundService(
             context,
             request,
-            Intent(context, RelaisActionReceiver::class.java)
+            Intent(context, RelaisService::class.java)
                 .setAction(name)
                 .putExtra(EXTRA_ID, demand.id)
                 .putExtra(EXTRA_MINUTES, demand.minutes),
@@ -114,20 +114,6 @@ class RelaisRefusal(
                     connection.disconnect()
                 }
             }.onFailure { Logger.w(it) { "Relay: refusal not sent" } }
-        }
-    }
-}
-
-/** The Autoriser and Refuser buttons (not exported). Refuser never opens anything. */
-class RelaisActionReceiver : BroadcastReceiver(), KoinComponent {
-
-    override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID) ?: return
-        val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
-        when (intent.action) {
-            // Autoriser opens for the duration the demand asked, through the relay's one path.
-            RelaisDemandes.ACTION_ALLOW -> get<AndroidLocalRelay>().allow(minutes)
-            RelaisDemandes.ACTION_REFUSE -> get<RelaisRefusal>().send(id)
         }
     }
 }

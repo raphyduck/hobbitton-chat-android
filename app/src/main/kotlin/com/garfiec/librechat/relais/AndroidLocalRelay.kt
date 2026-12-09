@@ -46,11 +46,16 @@ class AndroidLocalRelay(
     private var deadlineMs: Long = 0L
     private var timer: Job? = null
 
+    /** The demand the open relay answers, if it was opened from a push (null for a manual opening). */
+    private var answeredDemand: String? = null
+
     /** Opens the relay for [minutes] (clamped to the spec's 2 h). A second call while open is a no-op. */
     override fun allow(minutes: Int) {
         if (_state.value is LocalRelayState.Open) return
         val granted = minutes.coerceIn(1, RelayProtocol.MAX_MINUTES)
         deadlineMs = System.currentTimeMillis() + granted * MINUTE_MS
+        // The demand the person answered (held in _pending, or none for a manual opening).
+        answeredDemand = _pending.value?.id
         // Posé à l'instant, pas dans le launch : un second appel tout de suite passe la garde.
         _state.value = LocalRelayState.Open(granted, trusted = false)
         scope.launch {
@@ -123,8 +128,11 @@ class AndroidLocalRelay(
         }
     }
 
+    /** Starts the service with the demand it answers and the échéance, so its `hello` asks the right one. */
     private fun startService() {
         val intent = Intent(context, RelaisService::class.java)
+            .putExtra(RelaisService.EXTRA_DEMAND, answeredDemand)
+            .putExtra(RelaisService.EXTRA_DEADLINE_MS, deadlineMs)
         ContextCompat.startForegroundService(context, intent)
     }
 

@@ -25,6 +25,7 @@ import com.garfiec.librechat.core.data.relais.repErr
 import com.garfiec.librechat.core.data.relais.repOk
 import com.garfiec.librechat.core.data.relais.tcpCloseFrame
 import com.garfiec.librechat.core.data.relais.wifiFrame
+import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +64,7 @@ class RelaisService : Service() {
     private val portal: PortalSession by inject()
     private val settings: EngineSettingsStore by inject()
     private val relay: AndroidLocalRelay by inject()
+    private val refusal: RelaisRefusal by inject()
     private val commands by lazy { RelaisCommands(applicationContext) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder()
@@ -84,12 +86,32 @@ class RelaisService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (session == null) {
-            demandId = intent?.getStringExtra(EXTRA_DEMAND)
-            deadlineMs = intent?.getLongExtra(EXTRA_DEADLINE_MS, 0L) ?: 0L
-            session = scope.launch { run() }
+        when (intent?.action) {
+            // Autoriser, depuis la notification : ouvre pour la durée choisie, puis démarre la session.
+            RelaisDemandes.ACTION_ALLOW -> {
+                val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.DEFAULT_GRANT)
+                demandId = intent.getStringExtra(EXTRA_DEMAND)
+                deadlineMs = System.currentTimeMillis() + minutes * MINUTE_MS
+                relay.allow(minutes)
+                startSession()
+            }
+            // Refuser : envoie le refus au planificateur ; sans relais ouvert, le service s'arrête.
+            RelaisDemandes.ACTION_REFUSE -> {
+                intent.getStringExtra(RelaisDemandes.EXTRA_ID)?.let { refusal.send(it) }
+                if (relay.state.value !is LocalRelayState.Open) stopSelf()
+            }
+            // Ouverture depuis l'écran (ou redémarrage) : l'échéance et la demande viennent des extras.
+            else -> {
+                demandId = intent?.getStringExtra(EXTRA_DEMAND)
+                deadlineMs = intent?.getLongExtra(EXTRA_DEADLINE_MS, 0L) ?: 0L
+                startSession()
+            }
         }
         return START_NOT_STICKY
+    }
+
+    private fun startSession() {
+        if (session == null) session = scope.launch { run() }
     }
 
     override fun onDestroy() {
@@ -138,7 +160,9 @@ class RelaisService : Service() {
     /** The first frame: the phone's identity, the demand it answers, the échéance it asks, the wifi. */
     private suspend fun hello(): String {
         val wifi = commands.wifiBlock()
-        val expire = Instant.ofEpochMilli(RelayDeadline.requested(System.currentTimeMillis(), null, null))
+        val now = System.currentTimeMillis()
+        // The échéance the person chose (15, 30, 60 min); the 120-minute default only when none was.
+        val expire = Instant.ofEpochMilli(if (deadlineMs > 0) deadlineMs else RelayDeadline.requested(now, null, null))
             .toString()
         return helloFrame(
             appareil = Build.MODEL,
@@ -266,6 +290,7 @@ class RelaisService : Service() {
     companion object {
         const val EXTRA_DEMAND = "demande"
         const val EXTRA_DEADLINE_MS = "echeance_ms"
+        private const val MINUTE_MS = 60_000L
         private const val CHANNEL = "relais_lan"
         private const val NOTIFICATION_ID = 4121
     }
