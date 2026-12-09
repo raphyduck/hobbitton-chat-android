@@ -23,9 +23,11 @@ class RelayDeadlineTest {
     }
 
     @Test
-    fun `a demand longer than 120 minutes is capped at 120 after the hello`() {
-        assertEquals(hello + 120 * min, RelayDeadline.requested(hello, hello, 120))
-        assertEquals(hello + 120 * min, RelayDeadline.requested(hello, hello - 90 * min, 120))
+    fun `a demand ending past 120 minutes after the hello is capped at 120`() {
+        // Created 90 min before the hello, 120 min long: it ends 30 min after the hello, under the cap.
+        assertEquals(hello + 30 * min, RelayDeadline.requested(hello, hello - 90 * min, 120))
+        // Created 5 min after the hello (clock skew), 120 min long: it would end past the cap.
+        assertEquals(hello + 120 * min, RelayDeadline.requested(hello, hello + 5 * min, 120))
     }
 
     @Test

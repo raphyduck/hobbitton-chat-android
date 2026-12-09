@@ -26,6 +26,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /**
  * The demands of the relay as the person sees them (09/12/2026): a notification with Autoriser and
@@ -100,15 +101,14 @@ class RelaisRefusal(
     fun send(id: String) {
         scope.launch {
             runCatching {
-                val base = settings.schedulerUrl.first().trimEnd('/')
-                if (base.isEmpty()) error("pas de planificateur configuré")
-                val connection = URL("$base${RelayProtocol.REFUSAL_PATH}").openConnection() as HttpURLConnection
+                val base = settings.baseUrl.first().trimEnd('/')
+                if (base.isEmpty()) error("pas d'adresse d'agent configurée")
+                val path = RelayProtocol.REFUSAL_PATH_FORMAT.format(URLEncoder.encode(id, "UTF-8"))
+                val connection = URL("$base$path").openConnection() as HttpURLConnection
                 try {
                     connection.requestMethod = "POST"
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    portal.bearer()?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-                    connection.outputStream.use { it.write("""{"id":"$id"}""".toByteArray()) }
+                    connection.setRequestProperty("Content-Length", "0")
+                    portal.bearer()?.let { connection.setRequestProperty(RelayProtocol.AUTH_HEADER, "Bearer $it") }
                     Logger.i { "Relay: refusal sent (${connection.responseCode})" }
                 } finally {
                     connection.disconnect()

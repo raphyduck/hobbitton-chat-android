@@ -154,7 +154,7 @@ class PushService : Service() {
                     // A relay demand (09/12/2026) is not a notification to the person: it is answered
                     // from its own buttons, and it opens nothing by itself.
                     if (message.kind == PushKind.RELAIS_LAN) {
-                        parseRelayDemand(message.text)?.let { RelaisDemandes.show(applicationContext, relay, it) }
+                        parseRelayDemand(message.text, message.click)?.let { RelaisDemandes.show(applicationContext, relay, it) }
                         continue
                     }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {

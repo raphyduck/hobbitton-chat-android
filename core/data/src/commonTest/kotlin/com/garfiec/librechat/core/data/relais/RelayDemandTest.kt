@@ -42,7 +42,7 @@ class RelayDemandTest {
     @Test
     fun `a motif is kept on one line and at most 300 characters`() {
         val long = "x".repeat(400)
-        val d = parseRelayDemand("${text.substringBefore(':')} : $long", click)!!
+        val d = parseRelayDemand("${RelayProtocol.PUSH_TEXT_PREFIX}$long", click)!!
         assertEquals(300, d.motif.length)
         assertEquals("a b", parseRelayDemand("Eva demande l'accès à ton réseau local : a\nb", click)!!.motif)
     }
