@@ -138,6 +138,12 @@ class AndroidLocalRelay(
         ContextCompat.startForegroundService(context, intent)
     }
 
+    /**
+     * Whether the Wi-Fi the phone is on now is one the person trusted (09/12/2026, spec §1: a demand
+     * opens by itself on such a network). SSID or BSSID masked by Android counts as not trusted.
+     */
+    suspend fun isOnTrustedWifi(): Boolean = isTrustedNow()
+
     /** Whether the Wi-Fi the phone is on now is one the person trusted. */
     private suspend fun isTrustedNow(): Boolean {
         val (ssid, bssid) = currentWifi()
