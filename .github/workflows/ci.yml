@@ -94,6 +94,12 @@ jobs:
           grep -nE "^e: file:|^e: |error:|FAILURE|Execution failed|What went wrong|Caused by:|> Task .* FAILED" /tmp/gradle-test.log | head -80 | while IFS= read -r line; do
             echo "::error file=ci.yml::$line"
           done
+          grep -nE " FAILED$" /tmp/gradle-test.log | head -40 | while IFS= read -r line; do
+            echo "::error file=ci.yml::$line"
+          done
+          find . -path '*/build/test-results/test*/TEST-*.xml' -print0 | xargs -0 grep -h -B1 '<failure' 2>/dev/null | grep -o 'testcase name="[^"]*" classname="[^"]*"' | head -40 | while IFS= read -r line; do
+            echo "::error file=ci.yml::JUnit $line"
+          done
 
       - name: Upload test results
         if: always()
