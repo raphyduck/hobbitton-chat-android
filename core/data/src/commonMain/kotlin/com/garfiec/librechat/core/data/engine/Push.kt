@@ -1,5 +1,6 @@
 package com.garfiec.librechat.core.data.engine
 
+import com.garfiec.librechat.core.data.relais.RelayProtocol
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,6 +25,10 @@ data class PushMessage(
      * page of a session SSH waiting on the person); an `https:` link only, else null.
      */
     val link: String? = null,
+    /** The raw `Click` of the message, whatever its scheme: a relay demand reads its own deep link here. */
+    val click: String? = null,
+    /** ntfy's publication time, in epoch seconds; null when the line carries none. */
+    val time: Long? = null,
 )
 
 /**
@@ -31,7 +36,7 @@ data class PushMessage(
  * session asked for SSH through the annuaire and waits for the person's approval, which is given
  * on the SSH connector's own page, with the passkey.
  */
-enum class PushKind { DECISION, QUESTION, SSH, OTHER }
+enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, OTHER }
 
 private val ntfyJson = Json { ignoreUnknownKeys = true }
 
@@ -46,6 +51,8 @@ fun parsePushLine(line: String): PushMessage? {
     val id = frame.text("id") ?: return null
     val tags = (frame["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     val kind = when {
+        // The relay's demand (09/12/2026, A1) is read before the others: its tag is its own.
+        RelayProtocol.PUSH_TAG in tags -> PushKind.RELAIS_LAN
         "decision" in tags -> PushKind.DECISION
         "question" in tags -> PushKind.QUESTION
         "ssh" in tags -> PushKind.SSH
@@ -59,8 +66,23 @@ fun parsePushLine(line: String): PushMessage? {
         sessionId = click?.let(::sessionOfConversationUri),
         kind = kind,
         link = click?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) },
+        click = click,
+        time = (frame["time"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull(),
     )
 }
+
+/**
+ * Whether a relay demand is still worth answering (point 8): published less than
+ * [RelayProtocol.DEMAND_TTL_S] seconds before [nowMs], and not with an unknown date. An old demand
+ * replayed by the stream (after a reconnection) must not open a notification.
+ */
+fun isFreshDemand(timeS: Long?, nowMs: Long): Boolean {
+    if (timeS == null) return false
+    val age = nowMs / MILLIS_PER_SECOND - timeS
+    return age <= RelayProtocol.DEMAND_TTL_S
+}
+
+private const val MILLIS_PER_SECOND = 1_000L
 
 /** [sessionOfConversationLink] for a link written out as one string. */
 fun sessionOfConversationUri(uri: String): String? {
@@ -79,6 +101,8 @@ fun sessionOfConversationUri(uri: String): String? {
 fun shouldNotifyPush(kind: PushKind, appInForeground: Boolean, watcherRunning: Boolean): Boolean = when {
     // Nothing in the app says an SSH approval waits: the notification goes even on screen.
     kind == PushKind.SSH -> true
+    // A relay demand waits for the person's answer: it is shown even on screen (09/12/2026).
+    kind == PushKind.RELAIS_LAN -> true
     appInForeground -> false
     kind == PushKind.QUESTION && watcherRunning -> false
     else -> true

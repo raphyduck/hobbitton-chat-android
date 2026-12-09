@@ -16,6 +16,17 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Le mode vocal en arrière-plan (28/10/2026) : le micro reste ouvert pendant la conversation. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Le relais réseau local (09/12/2026) : une demande d'un agent, ouvrir le réseau du téléphone le temps convenu. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Lire le Wi-Fi courant (SSID, BSSID) et le scanner, pour la liste de confiance et wifi_scan. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Demandée au premier usage seulement (spec, sections 1 et 5) : le SSID ne se lit pas sans elle. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 13+ : le scan Wi-Fi sans localisation (neverForLocation), le SSID reste celui de la localisation. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:ignore="NewApi" />
 
     <!--
         allowBackup="false" covers cloud backup on every Android version; dataExtractionRules
@@ -137,6 +148,16 @@
             android:name=".voice.VoiceCallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Le relais réseau local (RelaisService, 09/12/2026) : tenu tant qu'il est ouvert, specialUse. -->
+        <service
+            android:name=".relais.RelaisService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Relais réseau local ouvert par une demande d'un agent, le temps convenu" />
+        </service>
 
         <receiver
             android:name=".push.PushBootReceiver"

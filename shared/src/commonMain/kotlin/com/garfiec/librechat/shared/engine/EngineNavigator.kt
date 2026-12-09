@@ -29,6 +29,9 @@ import kotlinx.serialization.modules.subclass
 /** The voice mode (27/10/2026): a room with the voice agent, opened from the drawer. */
 @Serializable data object EngineVoice : NavKey
 
+/** The phone's local relay (09/12/2026), opened from Settings, « Réseau local ». */
+@Serializable data object EngineLocalNetwork : NavKey
+
 /**
  * Every route the engine shell can hold (the conversation, Conversations, Programmées and the settings), and
  * nothing of LibreChat's. A route missing from here deserializes to nothing and a restored stack loses it.
@@ -41,6 +44,7 @@ val engineShellSavedStateConfig = SavedStateConfiguration {
             subclass(EngineBudget::class)
             subclass(EngineConversations::class)
             subclass(EngineVoice::class)
+            subclass(EngineLocalNetwork::class)
         }
     }
 }
@@ -120,6 +124,10 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
     /** The ceilings' editor, pushed over the settings. */
     fun openBudget() {
         if (currentRoute != EngineBudget) backStack.add(EngineBudget)
+    }
+
+    fun openLocalNetwork() {
+        if (currentRoute != EngineLocalNetwork) backStack.add(EngineLocalNetwork)
     }
 
     fun openUsage() {

@@ -58,4 +58,55 @@ class PushTest {
         val odd = parsePushLine("""{"id":"s2","event":"message","tags":["ssh"],"click":"intent://x"}""")!!
         assertNull(odd.link)
     }
+
+    @Test
+    fun `a relay demand is its own kind, read before decision and question`() {
+        val line = """{"id":"r1","time":1,"event":"message","topic":"t","title":"Réseau local",""" +
+            """"message":"{\"id\":\"d1\"}","tags":["decision","relais_lan_demande"]}"""
+        assertEquals(PushKind.RELAIS_LAN, parsePushLine(line)!!.kind)
+    }
+
+    @Test
+    fun `a relay demand shows even on screen, a decision does not`() {
+        assertTrue(shouldNotifyPush(PushKind.RELAIS_LAN, appInForeground = true, watcherRunning = true))
+        assertFalse(shouldNotifyPush(PushKind.DECISION, appInForeground = true, watcherRunning = false))
+    }
+
+    @Test
+    fun `the raw click of a relay demand is kept whatever its scheme`() {
+        val deep = "at.hobbitton.chat://relais-lan/d-1?duree_min=30&demandeur=conversation"
+        val line = """{"id":"r2","event":"message","message":"Eva demande l'accès à ton réseau local : x",""" +
+            """"tags":["relais_lan_demande"],"click":"$deep"}"""
+        val message = parsePushLine(line)!!
+        assertEquals(PushKind.RELAIS_LAN, message.kind)
+        assertEquals(deep, message.click)
+        // Not a conversation, not an https page: the deep link belongs to the relay.
+        assertNull(message.sessionId)
+        assertNull(message.link)
+    }
+
+    @Test
+    fun `a relay demand is fresh for 119 seconds, stale at 121, and never without a date`() {
+        val now = 1_000_000_000_000L // epoch ms
+        val published = now / 1_000 - 119
+        assertTrue(isFreshDemand(published, now))
+        assertTrue(isFreshDemand(now / 1_000 + 5, now)) // horloge du téléphone en retard
+        assertFalse(isFreshDemand(now / 1_000 - 121, now))
+        assertFalse(isFreshDemand(null, now))
+    }
+
+    @Test
+    fun `the time of a push line is read, and absent when the line has none`() {
+        val line = """{"id":"r4","time":1700000000,"event":"message","message":"m","tags":["relais_lan_demande"]}"""
+        assertEquals(1_700_000_000L, parsePushLine(line)!!.time)
+        assertNull(parsePushLine("""{"id":"r5","event":"message","message":"m","tags":["relais_lan_demande"]}""")!!.time)
+    }
+
+    @Test
+    fun `a relay demand on screen still notifies, and its raw click survives a message without one`() {
+        val line = """{"id":"r3","event":"message","message":"m","tags":["relais_lan_demande"]}"""
+        val message = parsePushLine(line)!!
+        assertNull(message.click)
+        assertTrue(shouldNotifyPush(message.kind, appInForeground = true, watcherRunning = true))
+    }
 }

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,30 @@ class SettingsDataStore(
         }
     }
 
+    /**
+     * The networks the person trusted for the local relay (09/12/2026): entries `bssid:<mac>` or
+     * `ssid:<nom>`, see [isTrustedWifi]. Empty until the person adds one.
+     */
+    val relayTrustedWifi: Flow<Set<String>> = dataStore.data.map { prefs -> prefs[KEY_RELAY_TRUSTED_WIFI].orEmpty() }
+
+    suspend fun setRelayTrustedWifi(entries: Set<String>) {
+        dataStore.edit { prefs ->
+            if (entries.isEmpty()) prefs.remove(KEY_RELAY_TRUSTED_WIFI) else prefs[KEY_RELAY_TRUSTED_WIFI] = entries
+        }
+    }
+
+    /**
+     * What the person last did with the relay, as a short line shown on its screen (09/12/2026):
+     * an action and its time, e.g. `autorisé 30 min · 11:12`. Null before any action.
+     */
+    val relayLastAction: Flow<String?> = dataStore.data.map { prefs -> prefs[KEY_RELAY_LAST_ACTION] }
+
+    suspend fun setRelayLastAction(line: String?) {
+        dataStore.edit { prefs ->
+            if (line == null) prefs.remove(KEY_RELAY_LAST_ACTION) else prefs[KEY_RELAY_LAST_ACTION] = line
+        }
+    }
+
     companion object {
         /**
          * Sentinel meaning "follow the device locale" — the default until the user picks a
@@ -138,5 +163,7 @@ class SettingsDataStore(
         private val KEY_ATTENTION_SOUND = booleanPreferencesKey("attention_sound")
         private val KEY_LOCAL_DICTATION = booleanPreferencesKey("dictation_on_phone")
         private val KEY_DEFAULT_CHAT_MODEL = stringPreferencesKey("default_chat_model")
+        private val KEY_RELAY_TRUSTED_WIFI = stringSetPreferencesKey("relay_trusted_wifi")
+        private val KEY_RELAY_LAST_ACTION = stringPreferencesKey("relay_last_action")
     }
 }

@@ -51,6 +51,7 @@ import com.garfiec.librechat.feature.tasks.navigation.tasksEntries
 import com.garfiec.librechat.feature.tasks.share.PendingShare
 import com.garfiec.librechat.feature.tasks.share.ShareTarget
 import com.garfiec.librechat.shared.engine.lock.AppLockGate
+import com.garfiec.librechat.shared.engine.relais.EngineLocalNetworkScreen
 import com.garfiec.librechat.shared.engine.voice.EngineVoiceScreen
 import com.garfiec.librechat.shared.resources.Res
 import com.garfiec.librechat.shared.resources.engine_chat_delete_failed
@@ -80,6 +81,7 @@ fun EngineNavHost(
     viewModel: EngineShellViewModel = koinViewModel(),
 ) {
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val localRelayAvailable = viewModel.localRelayAvailable
     val chats by viewModel.chats.collectAsStateWithLifecycle()
     val allChats by viewModel.allChats.collectAsStateWithLifecycle()
     val search by viewModel.search.collectAsStateWithLifecycle()
@@ -120,6 +122,7 @@ fun EngineNavHost(
                             host = addresses?.baseUrl?.let(CleartextPolicy::hostOf),
                         )
                         EngineMainLayout(
+                            localRelayAvailable = localRelayAvailable,
                             unlocked = unlocked,
                             chats = chats,
                             allChats = allChats,
@@ -177,6 +180,7 @@ fun EngineNavHost(
  */
 @Composable
 private fun EngineMainLayout(
+    localRelayAvailable: Boolean,
     unlocked: Boolean,
     chats: EngineChatsState,
     allChats: EngineChatsState,
@@ -393,6 +397,7 @@ private fun EngineMainLayout(
                     onOpenInstructions = { navigator.openInstructions() },
                     onOpenUsage = { navigator.openUsage() },
                     onOpenBudget = { navigator.openBudget() },
+                    onOpenLocalNetwork = if (localRelayAvailable) ({ navigator.openLocalNetwork() }) else null,
                     onThemeMode = onThemeMode,
                     onChatFontSize = onChatFontSize,
                     onAttentionSound = onAttentionSound,
@@ -429,6 +434,9 @@ private fun EngineMainLayout(
             }
             entry<EngineVoice> {
                 EngineVoiceScreen(onClose = { navigator.goBack() })
+            }
+            entry<EngineLocalNetwork> {
+                EngineLocalNetworkScreen(onClose = { navigator.goBack() })
             }
         },
         )
