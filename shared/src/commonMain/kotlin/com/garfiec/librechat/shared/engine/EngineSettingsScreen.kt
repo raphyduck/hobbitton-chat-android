@@ -370,6 +370,7 @@ private fun SettingsBody(
     onOpenInstructions: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenBudget: () -> Unit,
+    onOpenLocalNetwork: (() -> Unit)?,
     onThemeMode: (ThemeMode) -> Unit,
     onChatFontSize: (ChatFontSize) -> Unit,
     onAttentionSound: (Boolean) -> Unit,

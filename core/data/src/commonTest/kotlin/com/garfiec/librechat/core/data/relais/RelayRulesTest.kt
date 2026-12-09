@@ -84,7 +84,7 @@ class RelayRulesTest {
     }
 
     @Test
-    fun `the subnet scan covers the 254 other hosts of the /24 and never the phone itself`() {
+    fun `the subnet scan covers the 254 other hosts of the 24-bit subnet and never the phone itself`() {
         val phone = bytes(192, 168, 1, 42)
         val hosts = subnet24(phone)
         assertEquals(253, hosts.size)

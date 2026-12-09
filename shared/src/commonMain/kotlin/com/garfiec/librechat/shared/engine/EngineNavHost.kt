@@ -395,7 +395,7 @@ private fun EngineMainLayout(
                     onOpenInstructions = { navigator.openInstructions() },
                     onOpenUsage = { navigator.openUsage() },
                     onOpenBudget = { navigator.openBudget() },
-                    onOpenLocalNetwork = if (localRelayAvailable) ({ navigator.openLocalNetwork() }) else null,
+                    onOpenLocalNetwork = if (viewModel.localRelayAvailable) ({ navigator.openLocalNetwork() }) else null,
                     onThemeMode = onThemeMode,
                     onChatFontSize = onChatFontSize,
                     onAttentionSound = onAttentionSound,
