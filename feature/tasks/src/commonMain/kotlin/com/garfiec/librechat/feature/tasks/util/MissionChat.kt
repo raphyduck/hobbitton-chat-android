@@ -607,3 +607,11 @@ internal fun MissionChatState.lastAnswerSpeech(): String? {
     val prose = answer.parts.filterIsInstance<ChatPart.Text>().joinToString("\n\n") { it.text }
     return speechText(prose.ifBlank { answer.error.orEmpty() }).takeIf { it.isNotBlank() }
 }
+
+/** Something of this turn is drawn: words or a file. A turn made of synthetic text alone shows nothing. */
+val ChatTurn.User.spoken: Boolean
+    get() = parts.any { it is ChatPart.Attachment || it is ChatPart.Compaction || (it is ChatPart.Text && it.text.isNotBlank()) }
+
+/** The key of the last message of the person the transcript shows, or null: what a send waits to see move. */
+fun MissionChatState.lastSpokenUserKey(): String? =
+    turns.lastOrNull { it is ChatTurn.User && it.spoken }?.key

@@ -182,6 +182,34 @@ class EngineChatSessionTest {
     }
 
     @Test
+    fun `a scheduler that opens conversations itself is asked once, and the phone asks the engine nothing`() = runTest {
+        // 12/12/2026: session, scope and first prompt in one call, made from beside the engine.
+        val asked = mutableListOf<HttpRequestData>()
+        val server = MockEngine { request ->
+            asked += request
+            val body = when (request.url.encodedPath) {
+                "/conversation" -> """{"session":"ses_route"}"""
+                "/mcp" -> catalogueFrame()
+                else -> "{}"
+            }
+            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val kinds = InMemorySessionKinds()
+
+        val created = testMissionRepository(server, kinds = kinds).startChat("Bonjour", connectors = listOf("memoire"))
+
+        assertEquals("ses_route", created)
+        assertEquals(EngineSessionKind.CHAT, kinds.recorded["ses_route"])
+        val call = asked.single { it.url.encodedPath == "/conversation" }
+        val body = librechatJson.parseToJsonElement((call.body as TextContent).text).jsonObject
+        assertEquals("chat", body["session"]!!.jsonObject["agent"]?.jsonPrimitive?.content)
+        assertEquals("Bonjour", body["prompt"]!!.jsonObject["parts"]!!.jsonArray.single().jsonObject["text"]?.jsonPrimitive?.content)
+        assertEquals(listOf("memoire"), body["directs"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("pilote", body["mode"]?.jsonPrimitive?.content)
+        assertTrue(asked.none { it.url.encodedPath.startsWith("/session") })
+    }
+
+    @Test
     fun `the new session is recorded as a chat`() = runTest {
         val kinds = InMemorySessionKinds()
         testMissionRepository(engine(), kinds = kinds).startChat("Bonjour", connectors = emptyList())
