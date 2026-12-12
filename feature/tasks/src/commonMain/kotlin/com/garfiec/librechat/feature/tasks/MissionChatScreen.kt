@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.model.engine.EngineSelectableModel
 import com.garfiec.librechat.core.model.scheduler.PlatformRoles
+import com.garfiec.librechat.core.ui.components.ShimmerText
 import com.garfiec.librechat.core.ui.input.ChatInputDefaults
 import com.garfiec.librechat.feature.tasks.components.ContextRing
 import com.garfiec.librechat.feature.tasks.components.ContextSheet
@@ -96,6 +97,7 @@ import com.garfiec.librechat.feature.tasks.resources.chat_title
 import com.garfiec.librechat.feature.tasks.resources.tasks_chat_back
 import com.garfiec.librechat.feature.tasks.resources.tasks_chat_load_earlier
 import com.garfiec.librechat.feature.tasks.resources.tasks_chat_scroll_to_end
+import com.garfiec.librechat.feature.tasks.resources.tasks_chat_thinking
 import com.garfiec.librechat.feature.tasks.resources.tasks_hands_free
 import com.garfiec.librechat.feature.tasks.resources.tasks_hands_free_stop
 import com.garfiec.librechat.feature.tasks.resources.tasks_open_drawer
@@ -111,6 +113,7 @@ import com.garfiec.librechat.feature.tasks.util.contextUsage
 import com.garfiec.librechat.feature.tasks.util.currentHourOfDay
 import com.garfiec.librechat.feature.tasks.util.hint
 import com.garfiec.librechat.feature.tasks.util.mergedAssistantRuns
+import com.garfiec.librechat.feature.tasks.util.spoken
 import com.garfiec.librechat.feature.tasks.util.title
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -378,6 +381,9 @@ private fun MissionChatBody(
         val kind = when {
             // The transcript is the conversation's past; while it loads, an empty screen would be a
             // lie about a session that has been talking for hours.
+            // A message just sent is drawn at once (12/12/2026), before any transcript: the first
+            // of a new conversation, on the screen that sends it and on the one that opens it.
+            state.shownPending != null -> BodyKind.TURNS
             state.loadingHistory && state.chat.turns.isEmpty() -> BodyKind.LOADING
             historyFailure != null && state.chat.turns.isEmpty() -> BodyKind.FAILED
             state.chat.turns.isEmpty() -> BodyKind.EMPTY
@@ -411,6 +417,8 @@ private fun MissionChatBody(
                         loadingEarlier = state.loadingEarlier,
                         roles = state.roles,
                         models = state.models,
+                        pending = state.shownPending,
+                        thinking = state.thinking,
                     )
                 }
             }
@@ -432,6 +440,10 @@ internal fun MissionTurns(
     /** The platform's roles and the catalogue, for the signature under each answer (08/11/2026). */
     roles: PlatformRoles = PlatformRoles.NONE,
     models: List<EngineSelectableModel> = emptyList(),
+    /** The message just sent, drawn after the turns until the engine's own copy lands (12/12/2026). */
+    pending: String? = null,
+    /** A reply is expected and has not begun: « Réflexion… » on its own line, after everything. */
+    thinking: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     // The sub-agent of a delegation, as its fold names it: the role's word and its model in service.
@@ -447,8 +459,13 @@ internal fun MissionTurns(
     // One drawn turn per run of assistant steps: their tool calls fold into one growing line.
     // A compaction's summary is not drawn: its notice, on the turn before, stands for it.
     val turns = remember(chat.turns) {
-        chat.turns.filterNot { it is ChatTurn.Assistant && it.summary }.mergedAssistantRuns()
+        // Nor is a message of synthetic text alone (a guard's note posted while the turn works,
+        // 12/12/2026): left in, it would cut the answer it sits in into two drawn turns.
+        chat.turns.filterNot { (it is ChatTurn.Assistant && it.summary) || (it is ChatTurn.User && !it.spoken) }
+            .mergedAssistantRuns()
     }
+    // The rows after the turns: the message on its way, then « Réflexion… ».
+    val trailing = (if (pending != null) 1 else 0) + (if (thinking) 1 else 0)
     // The engine is writing a summary right now: the notice says so until its size is known.
     val compacting = chat.streaming && (chat.turns.lastOrNull() as? ChatTurn.Assistant)?.summary == true
     // Open at the very bottom (Raphaël, 23/10/2026): the end of the last message in view. Once,
@@ -499,9 +516,9 @@ internal fun MissionTurns(
     // anciens »). Not during a drag either: the reader's thumb wins.
     //
     // Gated on `opened` too, or the very first emission would scroll before the opening scroll.
-    LaunchedEffect(turns.size, tailLength(chat), opened) {
+    LaunchedEffect(turns.size, tailLength(chat), opened, trailing) {
         if (!opened || !following || listState.isScrollInProgress) return@LaunchedEffect
-        listState.scrollToEnd(turns.lastIndex)
+        listState.scrollToEnd(turns.lastIndex + headerCount + trailing)
     }
     // Scrolled back up to read while the answer keeps coming: one round button brings the tail back.
     // Derived, so it only recomposes the button when the answer actually crosses the threshold.
@@ -562,6 +579,21 @@ internal fun MissionTurns(
                     }
                 }
             }
+            if (pending != null) {
+                item(key = PENDING_KEY, contentType = PENDING_KEY) {
+                    Box(Modifier.animateItem()) {
+                        UserBubble(ChatTurn.User(PENDING_KEY, listOf(ChatPart.Text(PENDING_KEY, pending))), fontScale)
+                    }
+                }
+            }
+            if (thinking) {
+                item(key = THINKING_KEY, contentType = THINKING_KEY) {
+                    ShimmerText(
+                        text = stringResource(Res.string.tasks_chat_thinking),
+                        modifier = Modifier.animateItem().padding(vertical = 4.dp),
+                    )
+                }
+            }
         }
         AnimatedVisibility(
             visible = awayFromTail,
@@ -572,7 +604,7 @@ internal fun MissionTurns(
             Surface(
                 onClick = {
                     following = true
-                    scope.launch { listState.scrollToEnd(turns.lastIndex) }
+                    scope.launch { listState.scrollToEnd(turns.lastIndex + headerCount + trailing) }
                 },
                 shape = CircleShape,
                 color = ChatInputDefaults.containerColor,
@@ -799,3 +831,5 @@ private fun EarlierMessagesRow(loading: Boolean, onClick: () -> Unit) {
 }
 
 private const val EARLIER_KEY = "earlier"
+private const val PENDING_KEY = "pending"
+private const val THINKING_KEY = "thinking"

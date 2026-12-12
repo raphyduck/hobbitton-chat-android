@@ -618,29 +618,36 @@ class EngineMissionRepository(
         // decides what that reaches through the annuaire. The ticks choose among the engine's
         // DIRECT connectors (24/10/2026, Raphaël), and the shell is the one the scheduler asks for.
         val shell = connectors?.contains(SHELL_CONNECTOR) == true
-        val session = api.createSession(
-            CreateEngineSessionRequest(
-                agent = CHAT_AGENT,
-                title = text.trim().ifBlank { files.firstOrNull()?.filename.orEmpty() }.take(TITLE_LENGTH),
-            ),
+        val creation = CreateEngineSessionRequest(
+            agent = CHAT_AGENT,
+            title = text.trim().ifBlank { files.firstOrNull()?.filename.orEmpty() }.take(TITLE_LENGTH),
         )
-        runCatching { kinds.record(session.id, EngineSessionKind.CHAT) }
-            .onFailure { Logger.w(it) { "Could not record a new chat's kind" } }
-        scheduler.setScope(
-            session.id, shellTick(shell), level = TITULAR_LEVEL,
-            mode = mode, directs = catalogue.directPerimeter(connectors),
+        val prompt = EnginePromptRequest(
+            // Files first, text last: the order the classic send uses, and OpenCode's own UI.
+            parts = files + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { EnginePromptPart.text(it) }),
+            agent = CHAT_AGENT,
+            model = chatModel(model),
+            system = instructions(),
         )
-        api.prompt(
-            sessionId = session.id,
-            request = EnginePromptRequest(
-                // Files first, text last: the order the classic send uses, and OpenCode's own UI.
-                parts = files + listOfNotNull(text.takeIf { it.isNotBlank() }?.let { EnginePromptPart.text(it) }),
-                agent = CHAT_AGENT,
-                model = chatModel(model),
-                system = instructions(),
-            ),
-        )
+        val directs = catalogue.directPerimeter(connectors)
+        // One call to the scheduler, which makes the three from beside the engine (12/12/2026,
+        // Raphaël: the time between a question and its answer); an older server has no such
+        // route and the phone makes them itself, as before.
+        scheduler.startConversation(creation, prompt, shellTick(shell), mode, directs)?.let { started ->
+            recordChat(started.sessionId)
+            started.failure?.let { throw it }
+            return started.sessionId
+        }
+        val session = api.createSession(creation)
+        recordChat(session.id)
+        scheduler.setScope(session.id, shellTick(shell), level = TITULAR_LEVEL, mode = mode, directs = directs)
+        api.prompt(sessionId = session.id, request = prompt)
         return session.id
+    }
+
+    private suspend fun recordChat(sessionId: String) {
+        runCatching { kinds.record(sessionId, EngineSessionKind.CHAT) }
+            .onFailure { Logger.w(it) { "Could not record a new chat's kind" } }
     }
 
     /**

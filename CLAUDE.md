@@ -212,6 +212,19 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   `summary` key is an object of diffs on a user message once its turn ended: only a boolean is
   the flag (`SummaryFlagSerializer`; 25/10/2026, read as a boolean it refused every finished
   conversation's history).
+- **From the send to the first word** (12/12/2026, Raphaël: « la vitesse d'apparition des
+  messages … hors vitesse du modèle »). The message sent is drawn at once, before the engine echoes
+  it over the feed (`MissionChatUiState.pending`, `PendingMessage`, `shownPending`: the bubble gives
+  way when the transcript shows a newer message of the person, `lastSpokenUserKey`), with
+  « Réflexion… » on its own line until the reply's first delta (`expectingReply`, `thinking`); the
+  first message of a new conversation is handed to the screen that opens it (`FirstMessages`), which
+  draws it in place of the loading skeleton. A new conversation is one call to the scheduler
+  (`POST /conversation`, `SchedulerApi.startConversation`: session, scope and first prompt made
+  from beside the engine; an older server answers 404 and the phone makes the three calls itself).
+  The first delta of a burst is drawn at once and the next ones are grouped by 80 ms (`batched`
+  leads with its first item; before, every burst waited its window). A message of synthetic text
+  alone (a guard's note the scheduler posts while the turn works, kit #532) is left out of the
+  drawn turns, so it does not cut the answer in two.
 - **Voice mode** (27/10/2026, Raphaël's voice mode, step 3; a drawer entry, `EngineVoice`,
   `EngineVoiceScreen` in `shared/.../engine/voice/`): the phone joins a LiveKit room with the
   platform's voice agent, over data, no phone call and no code to read. The scheduler's `POST /vocal`

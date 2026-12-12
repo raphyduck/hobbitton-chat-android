@@ -1,5 +1,7 @@
 package com.garfiec.librechat.core.network.api
 
+import com.garfiec.librechat.core.model.engine.CreateEngineSessionRequest
+import com.garfiec.librechat.core.model.engine.EnginePromptRequest
 import com.garfiec.librechat.core.model.scheduler.ChatBudget
 import com.garfiec.librechat.core.model.scheduler.ConnectorCatalogue
 import com.garfiec.librechat.core.model.scheduler.Consumption
@@ -581,6 +583,51 @@ class SchedulerApi(
     }
 
     /** The body as a JSON object, or null when it is not JSON or not an object — never a throw. */
+    /**
+     * A new conversation in one call (12/12/2026, Raphaël: the time between a question and its
+     * answer on screen): the scheduler creates the session on the engine, records its scope at
+     * the titulaire's level and sends the first prompt, all from beside the engine, where the
+     * phone made three round trips before the model read a word. [session] and [prompt] are
+     * the engine's own bodies, passed on as they are.
+     *
+     * Null when the scheduler does not know the route (an older server, a 404): the caller makes
+     * the three calls itself. A session created whose scope or prompt then failed comes back with
+     * its [StartedConversation.failure]: it exists, and the drawer must know it.
+     */
+    suspend fun startConversation(
+        session: CreateEngineSessionRequest,
+        prompt: EnginePromptRequest,
+        connectors: List<String>,
+        mode: String,
+        directs: List<String>,
+    ): StartedConversation? {
+        val response = client.post {
+            url { path("conversation") }
+            accept(ContentType.Application.Json)
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("session", json.encodeToJsonElement(CreateEngineSessionRequest.serializer(), session))
+                    put("prompt", json.encodeToJsonElement(EnginePromptRequest.serializer(), prompt))
+                    putJsonArray("connecteurs") { connectors.forEach { add(it) } }
+                    put("mode", mode)
+                    putJsonArray("directs") { directs.forEach { add(it) } }
+                }.toString(),
+            )
+        }
+        val created = response.bodyAsText().asJsonObjectOrNull()?.get("session")?.asStringOrNull()
+        return when {
+            !created.isNullOrBlank() -> StartedConversation(
+                sessionId = created,
+                failure = EngineHttpException(response.status.value, "POST", "conversation")
+                    .takeUnless { response.status.isSuccess() },
+            )
+            response.status.isSuccess() || response.status == HttpStatusCode.NotFound ||
+                response.status == HttpStatusCode.MethodNotAllowed -> null
+            else -> throw EngineHttpException(response.status.value, "POST", "conversation")
+        }
+    }
+
     private fun String.asJsonObjectOrNull(): JsonObject? =
         runCatching { json.parseToJsonElement(this) }.getOrNull() as? JsonObject
 
@@ -620,3 +667,6 @@ class SchedulerApi(
 
 /** Where a deposited file goes: the one-shot PUT [url], and the server [path] the message names. */
 class UploadTicket(val url: String, val path: String)
+
+/** What [SchedulerApi.startConversation] opened: the session, and why its first prompt did not leave. */
+class StartedConversation(val sessionId: String, val failure: EngineHttpException?)

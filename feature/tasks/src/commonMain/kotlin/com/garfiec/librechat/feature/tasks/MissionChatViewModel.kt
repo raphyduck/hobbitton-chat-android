@@ -50,6 +50,7 @@ import com.garfiec.librechat.feature.tasks.util.delegationsToRead
 import com.garfiec.librechat.feature.tasks.util.depositedLine
 import com.garfiec.librechat.feature.tasks.util.knowsPart
 import com.garfiec.librechat.feature.tasks.util.lastAnswerSpeech
+import com.garfiec.librechat.feature.tasks.util.lastSpokenUserKey
 import com.garfiec.librechat.feature.tasks.util.outgoingMessageText
 import com.garfiec.librechat.feature.tasks.util.previewPart
 import com.garfiec.librechat.feature.tasks.util.reduce
@@ -96,6 +97,14 @@ data class MissionChatUiState(
     val refreshing: Boolean = false,
     /** A send is in flight — the gap between the POST and the answer's first token. */
     val sending: Boolean = false,
+    /**
+     * The message just sent, drawn at once (12/12/2026, Raphaël: the time between a question and
+     * its answer on screen): the bubble used to wait for the engine to echo the message over the
+     * feed, and the screen showed nothing in between. See [shownPending].
+     */
+    val pending: PendingMessage? = null,
+    /** A reply is expected and nothing of it has come yet: « Réflexion… » shows until its first delta. */
+    val expectingReply: Boolean = false,
     /** Photos staged for the next message, already downscaled by the picker's platform side. */
     val attachments: List<StagedAttachment> = emptyList(),
     /** Audio files already transcribed, leaving with the next message as quoted blocks in the thread. */
@@ -325,6 +334,35 @@ data class MissionChatUiState(
 /** A chat the composer just created on the engine, as the navigation needs it. */
 data class StartedChat(val sessionId: String, val title: String)
 
+/** The bubble drawn ahead of the engine's echo: gone once the transcript shows a newer message of the person. */
+val MissionChatUiState.shownPending: String?
+    get() = pending?.takeIf { chat.lastSpokenUserKey() == it.afterUserKey }?.text
+
+/** « Réflexion… » on its own line: a reply is expected and the answer has not begun to stream. */
+val MissionChatUiState.thinking: Boolean
+    get() = expectingReply && !chat.streaming
+
+/**
+ * A message on its way: its words, and the last message of the person the transcript showed when
+ * it left. The engine's own copy landing moves that key, and the bubble drawn ahead gives way.
+ */
+data class PendingMessage(val text: String, val afterUserKey: String?)
+
+/**
+ * The first message of a conversation, handed from the screen that created it to the one that
+ * opens it: the new screen draws it at once instead of a loading skeleton. Process memory, read once.
+ */
+internal object FirstMessages {
+    private val waiting = mutableMapOf<String, String>()
+
+    fun put(sessionId: String, text: String) {
+        waiting.clear()
+        waiting[sessionId] = text
+    }
+
+    fun take(sessionId: String): String? = waiting.remove(sessionId)
+}
+
 /**
  * What the navigation hands the conversation's view model: which session (none for a
  * conversation not started yet). A value rather than a bare nullable string, so the Koin lookup is
@@ -420,6 +458,9 @@ class MissionChatViewModel(
             // Written before anything is asked of another thread (27/10/2026): an opening that
             // stalls says so in the journal, where the 27/10 one left no line at all.
             Logger.i(LOG_TAG) { "History of $sessionId: opening" }
+            FirstMessages.take(sessionId)?.let { first ->
+                _uiState.update { it.copy(pending = PendingMessage(first, afterUserKey = null), expectingReply = true) }
+            }
             loadHistory()
             watchOpening(sessionId)
             openStream()
@@ -913,7 +954,14 @@ class MissionChatViewModel(
                 .batched(DELTA_BATCH_MS) { it is EngineStreamEvent.PartDelta }
                 .collect { events ->
                     if (events.any { it.isOrphanDelta() }) reconcileHistory()
-                    _uiState.update { state -> state.copy(chat = events.fold(state.chat) { chat, event -> chat.reduce(event) }) }
+                    // The reply has begun, or the turn ended without one: « Réflexion… » gives way.
+                    val answered = events.any { it is EngineStreamEvent.PartDelta || it == EngineStreamEvent.Idle }
+                    _uiState.update { state ->
+                        state.copy(
+                            chat = events.fold(state.chat) { chat, event -> chat.reduce(event) },
+                            expectingReply = state.expectingReply && !answered,
+                        )
+                    }
                     events.forEach { watchForReply(sessionId, it) }
                 }
         }
@@ -1197,7 +1245,11 @@ class MissionChatViewModel(
         // its own words appearing as a user turn, not by the transcript having changed.
         val midTurn = staged.sending || staged.chat.streaming
         _uiState.update {
-            it.copy(input = "", attachments = emptyList(), audioNotes = emptyList(), sending = true, sendError = null)
+            it.copy(
+                input = "", attachments = emptyList(), audioNotes = emptyList(), sending = true, sendError = null,
+                pending = PendingMessage(pendingWords(text, attachments), it.chat.lastSpokenUserKey()),
+                expectingReply = true,
+            )
         }
         sendsInFlight++
         awaitingReply = true
@@ -1240,6 +1292,7 @@ class MissionChatViewModel(
                             attachments = attachments,
                             audioNotes = notes,
                             sendError = e.engineFailureKind(),
+                            pending = null,
                         )
                     } else {
                         current
@@ -1248,7 +1301,14 @@ class MissionChatViewModel(
             } finally {
                 // Up while any send is in flight: a second one typed during the turn ends with it.
                 sendsInFlight--
-                _uiState.update { it.copy(sending = sendsInFlight > 0) }
+                _uiState.update {
+                    val inFlight = sendsInFlight > 0
+                    it.copy(
+                        sending = inFlight,
+                        pending = it.pending.takeIf { inFlight },
+                        expectingReply = it.expectingReply && inFlight,
+                    )
+                }
             }
         }
     }
@@ -1264,8 +1324,13 @@ class MissionChatViewModel(
      */
     private fun start(text: String, staged: MissionChatUiState) {
         val attachments = staged.attachments
+        val words = pendingWords(text, attachments)
         _uiState.update {
-            it.copy(input = "", attachments = emptyList(), audioNotes = emptyList(), sending = true, sendError = null)
+            it.copy(
+                input = "", attachments = emptyList(), audioNotes = emptyList(), sending = true, sendError = null,
+                pending = PendingMessage(words, afterUserKey = null),
+                expectingReply = true,
+            )
         }
         viewModelScope.launch {
             try {
@@ -1283,6 +1348,7 @@ class MissionChatViewModel(
                     )
                 }
                 currentPick()?.let { rememberPick(created, it) }
+                FirstMessages.put(created, words)
                 val title = chatTitle(text).ifBlank { attachments.firstOrNull()?.filename.orEmpty() }
                 _uiState.update { it.copy(started = StartedChat(created, title)) }
             } catch (e: CancellationException) {
@@ -1295,6 +1361,8 @@ class MissionChatViewModel(
                         audioNotes = staged.audioNotes,
                         sending = false,
                         sendError = e.engineFailureKind(),
+                        pending = null,
+                        expectingReply = false,
                     )
                 }
             }
@@ -1533,6 +1601,10 @@ private const val DELTA_BATCH_MS = 80L
 
 /** How often at most a delta on an unknown part has the transcript read again. */
 private const val RECONCILE_PAUSE_MS = 3_000L
+
+/** What the bubble drawn ahead shows: the words, or the files' names when there are none. */
+private fun pendingWords(text: String, attachments: List<StagedAttachment>): String =
+    text.ifBlank { attachments.mapNotNull { it.filename }.joinToString("\n") }
 
 /** A user turn carrying exactly these words: a send made mid-turn that reached the engine. */
 private fun MissionChatState.hasUserText(text: String): Boolean = turns.any { turn ->
