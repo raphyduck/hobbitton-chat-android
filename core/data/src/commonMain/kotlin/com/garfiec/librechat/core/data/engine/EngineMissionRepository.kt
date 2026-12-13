@@ -500,8 +500,15 @@ class EngineMissionRepository(
             ?.let { return it }
         return coroutineScope {
             val statuses = async { runCatching { api.status() }.getOrDefault(emptyMap()) }
-            val local = async { reads?.let { store -> runCatching { store.snapshot() }.getOrNull() } }
-            val server = async { if (reads != null) serverReads() else emptyMap() }
+            // The scheduler's marks are kept on the device as they come, then read back with its own:
+            // a scheduler that does not answer leaves the marks of its last answer (13/12/2026).
+            val local = async {
+                reads?.let { store ->
+                    runCatching { store.keepServerReads(serverReads()) }
+                        .onFailure { Logger.w(it) { "Could not keep the scheduler's read marks" } }
+                    runCatching { store.snapshot() }.getOrNull()
+                }
+            }
             val runs = async { if (scope == ChatScope.ALL) latestRuns() else emptyMap() }
             val discreet = async { if (scope == ChatScope.ALL) discreetSessions() else emptySet() }
             val paused = async { pausedSessionIds() }
@@ -515,7 +522,7 @@ class EngineMissionRepository(
                 at = now,
                 withRuns = scope == ChatScope.ALL,
                 statuses = statuses.await(),
-                reads = local.await()?.withServerReads(server.await()),
+                reads = local.await(),
                 runs = runs.await(),
                 sessions = sessions.await(),
                 discreetSessions = discreet.await(),

@@ -146,7 +146,9 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   conversation read aloud by phone, and the device tells the scheduler its own mark at every
   `markRead`, `SchedulerApi.markRead` → `marquer_lue`, so the voice reading starts at the first
   message the screen never showed: Raphaël's rule, « uniquement les messages non lus, message
-  par message »); for a run, also « had
+  par message »; since 13/12/2026 the device keeps the scheduler's marks beside its own,
+  `ConversationReads.keepServerReads`: read at each list read only, the fifty development sessions a
+  notice of the scheduler had touched and marked came back unread whenever it did not answer); for a run, also « had
   something to say »: the scheduler's `historique(json_brut=True)` carries `a_signaler`, false when
   the run answered « RIEN À SIGNALER » (`runHasNews`). A run played inside a conversation (a
   reminder, a relance's decision; the scheduler's `conversation` flag, 26/10/2026) never makes that
