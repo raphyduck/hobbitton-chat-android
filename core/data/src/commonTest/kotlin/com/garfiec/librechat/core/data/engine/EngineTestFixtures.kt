@@ -100,5 +100,9 @@ internal class InMemoryConversationReads(
         seen[sessionId] = maxOf(seen[sessionId] ?: 0L, atMillis)
     }
 
+    override suspend fun keepServerReads(server: Map<String, Long>) {
+        server.forEach { (session, at) -> seen[session] = maxOf(seen[session] ?: Long.MIN_VALUE, at) }
+    }
+
     override suspend fun clear() = seen.clear()
 }

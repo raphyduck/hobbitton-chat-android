@@ -485,6 +485,20 @@ class EngineChatSessionTest {
     }
 
     @Test
+    fun `the scheduler's read marks outlive a read it does not answer`() = runTest {
+        // 13/12/2026: fifty development sessions the scheduler alone had marked read came back as
+        // unread at each of its restarts.
+        sessionsJson = """[{"id":"ses_dev","title":"Dev · kit · chantier","time":{"updated":700}}]"""
+        serverReadsJson = """{"ses_dev":700}"""
+        val kinds = InMemorySessionKinds(mapOf("ses_dev" to EngineSessionKind.CHAT))
+        val repository = testMissionRepository(engine(), kinds = kinds, reads = InMemoryConversationReads(floorMillis = 100))
+
+        assertEquals(listOf(false), repository.recentChats(scope = ChatScope.ALL).map { it.unread })
+        serverReadsJson = """{"erreur":"planificateur en redémarrage"}"""
+        assertEquals(listOf(false), repository.recentChats(scope = ChatScope.ALL).map { it.unread })
+    }
+
+    @Test
     fun `a later local mark is not pulled back by the scheduler's`() {
         val snapshot = ReadSnapshot(floorMillis = 0, seen = mapOf("ses_a" to 900))
         assertEquals(900L, snapshot.withServerReads(mapOf("ses_a" to 500)).seen["ses_a"])

@@ -45,6 +45,15 @@ interface ConversationReads {
     /** The conversation was on screen at [atMillis]: everything it said until then is read. */
     suspend fun markRead(sessionId: String, atMillis: Long)
 
+    /**
+     * Keeps the scheduler's read marks on this device (13/12/2026, Raphaël: « tout un tas de
+     * sessions de développement ouvertes il y a 2 jours qui sont repassées en non lu »): a session
+     * the scheduler alone had marked read, a notice it posted to fifty development sessions, read
+     * as unread again at every list read the scheduler did not answer, each of its restarts. A
+     * mark never moves back.
+     */
+    suspend fun keepServerReads(server: Map<String, Long>) {}
+
     /** The mark of one session goes (09/11/2026): the conversation was deleted from the engine. */
     suspend fun forget(sessionId: String) {}
 
@@ -82,6 +91,23 @@ class EngineConversationReads(
         }
     }
 
+    override suspend fun keepServerReads(server: Map<String, Long>) {
+        if (server.isEmpty()) return
+        withContext(ioDispatcher) {
+            dataStore.edit { prefs ->
+                val seen = LinkedHashMap(decode(prefs[SEEN]))
+                val newer = server.filter { (session, at) -> at > (seen[session] ?: Long.MIN_VALUE) }
+                if (newer.isEmpty()) return@edit
+                // The oldest mark first, so the eviction order stays the order of the readings.
+                newer.entries.sortedBy { it.value }.forEach { (session, at) ->
+                    seen.remove(session)
+                    seen[session] = at
+                }
+                prefs[SEEN] = json.encodeToString(seen.entries.toList().takeLast(CAPACITY).associate { it.key to it.value })
+            }
+        }
+    }
+
     override suspend fun forget(sessionId: String) {
         withContext(ioDispatcher) {
             dataStore.edit { prefs ->
@@ -108,7 +134,7 @@ class EngineConversationReads(
         val SEEN = stringPreferencesKey("engine_conversations_seen")
         val FLOOR = longPreferencesKey("engine_conversations_seen_floor")
 
-        /** As many as the session kinds: months of conversations, a few tens of kilobytes. */
-        const val CAPACITY = 1_000
+        /** Months of conversations with the scheduler's marks beside this device's, under 200 kB. */
+        const val CAPACITY = 3_000
     }
 }
