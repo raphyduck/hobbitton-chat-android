@@ -86,6 +86,13 @@ class PushTest {
     }
 
     @Test
+    fun `a relay demand expires 120 seconds after its publication`() {
+        // time est en secondes : 1 000 s + 120 s, en ms.
+        assertEquals(1_120_000L, demandExpiresAtMs(1_000L))
+        assertNull(demandExpiresAtMs(null))
+    }
+
+    @Test
     fun `a relay demand is fresh for 119 seconds, stale at 121, and never without a date`() {
         val now = 1_000_000_000_000L // epoch ms
         val published = now / 1_000 - 119

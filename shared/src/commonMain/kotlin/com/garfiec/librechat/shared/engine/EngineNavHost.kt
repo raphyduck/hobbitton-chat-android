@@ -94,6 +94,7 @@ fun EngineNavHost(
     val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
     val models by viewModel.models.collectAsStateWithLifecycle()
     val openRequest by viewModel.openRequest.collectAsStateWithLifecycle()
+    val relayScreenRequest by viewModel.relayScreenRequest.collectAsStateWithLifecycle()
     val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
     val chatDeletion by viewModel.chatDeletion.collectAsStateWithLifecycle()
     val identity by viewModel.identity.collectAsStateWithLifecycle()
@@ -141,6 +142,8 @@ fun EngineNavHost(
                                 engineDefault = models.engineDefault,
                             ),
                             openRequest = openRequest,
+                            relayScreenRequest = relayScreenRequest,
+                            onConsumeRelayScreenRequest = viewModel::consumeRelayScreenRequest,
                             onConsumeOpenRequest = viewModel::consumeOpenRequest,
                             pendingShare = pendingShare,
                             onAimShare = viewModel::aimShare,
@@ -188,6 +191,8 @@ private fun EngineMainLayout(
     account: DrawerAccount,
     settings: EngineSettingsUiState,
     openRequest: OpenConversation?,
+    relayScreenRequest: Boolean,
+    onConsumeRelayScreenRequest: () -> Unit,
     onConsumeOpenRequest: (OpenConversation) -> Unit,
     pendingShare: PendingShare?,
     onAimShare: (ShareTarget) -> Unit,
@@ -232,6 +237,16 @@ private fun EngineMainLayout(
         navigator.openChat(request.sessionId, request.title.orEmpty())
         drawerState.close()
         consumeOpenRequest(request)
+    }
+
+    // A tapped relay demand (14/12/2026): the Réseau local screen, which reads the pending demand itself.
+    val consumeRelayScreen by rememberUpdatedState(onConsumeRelayScreenRequest)
+    LaunchedEffect(relayScreenRequest, localRelayAvailable) {
+        if (!relayScreenRequest) return@LaunchedEffect
+        consumeRelayScreen()
+        if (!localRelayAvailable) return@LaunchedEffect
+        navigator.openLocalNetwork()
+        drawerState.close()
     }
 
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }

@@ -82,6 +82,12 @@ fun isFreshDemand(timeS: Long?, nowMs: Long): Boolean {
     return age <= RelayProtocol.DEMAND_TTL_S
 }
 
+/**
+ * When a relay demand expires, in epoch ms (14/12/2026): its publication plus [RelayProtocol.DEMAND_TTL_S],
+ * not the moment it is shown. Null without a date (see [isFreshDemand]).
+ */
+fun demandExpiresAtMs(timeS: Long?): Long? = timeS?.let { (it + RelayProtocol.DEMAND_TTL_S) * MILLIS_PER_SECOND }
+
 private const val MILLIS_PER_SECOND = 1_000L
 
 /** [sessionOfConversationLink] for a link written out as one string. */

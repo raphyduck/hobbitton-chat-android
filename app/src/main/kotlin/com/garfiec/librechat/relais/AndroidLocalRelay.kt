@@ -13,6 +13,7 @@ import com.garfiec.librechat.core.data.relais.remainingMinutes
 import com.garfiec.librechat.shared.engine.relais.LocalRelay
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
+import com.garfiec.librechat.shared.engine.relais.PendingDemands
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -41,8 +42,11 @@ class AndroidLocalRelay(
     private val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     private val _state = MutableStateFlow<LocalRelayState>(LocalRelayState.Closed)
     override val state: StateFlow<LocalRelayState> = _state.asStateFlow()
-    private val _pending = MutableStateFlow<PendingDemand?>(null)
-    override val pending: StateFlow<PendingDemand?> = _pending.asStateFlow()
+    private val demands = PendingDemands(scope)
+    override val pending: StateFlow<PendingDemand?> = demands.pending
+
+    private val _screenRequest = MutableStateFlow(false)
+    override val screenRequest: StateFlow<Boolean> = _screenRequest.asStateFlow()
 
     private var deadlineMs: Long = 0L
     private var timer: Job? = null
@@ -53,9 +57,8 @@ class AndroidLocalRelay(
      * sends the refusal and never opens. A demand already answered (no longer pending) is ignored.
      */
     fun answer(demandId: String?, minutes: Int, allow: Boolean) {
-        val current = _pending.value?.takeIf { it.id == demandId }
         // Seule la demande répondue quitte l'attente : une autre demande reste affichée.
-        if (current != null) _pending.value = null
+        demands.take(demandId)
         NotificationManagerCompat.from(context).cancel(RelaisDemandes.NOTIFICATION_ID)
         if (!allow) {
             if (demandId != null) RelaisDemandes.sendRefusal(refusal, demandId)
@@ -100,19 +103,30 @@ class AndroidLocalRelay(
 
     /** Refuses the pending demand: the refusal is sent to the scheduler, the demand dropped. */
     override fun refuse() {
-        val demand = _pending.value ?: return
+        val demand = pending.value ?: return
         answer(demand.id, 0, allow = false)
     }
 
     /** Answers the pending demand: opens for its duration, or refuses it. */
     override fun answerPending(allow: Boolean) {
-        val demand = _pending.value ?: return
+        val demand = pending.value ?: return
         answer(demand.id, demand.minutes, allow)
     }
 
-    /** A demand arrived from the push: held until the person answers. */
-    fun offer(demand: PendingDemand) {
-        _pending.value = demand
+    /**
+     * A demand arrived from the push: held until the person answers, or until [expiresAtMs] (its
+     * publication plus the TTL, epoch ms), whichever comes first.
+     */
+    fun offer(demand: PendingDemand, expiresAtMs: Long) {
+        demands.offer(demand, expiresAtMs, System.currentTimeMillis())
+    }
+
+    override fun requestScreen() {
+        _screenRequest.value = true
+    }
+
+    override fun consumeScreenRequest() {
+        _screenRequest.value = false
     }
 
     private fun startTimer() {

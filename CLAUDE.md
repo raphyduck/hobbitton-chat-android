@@ -511,6 +511,11 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
 - **LibreChat's leftovers** on a device that ran an earlier build (its Room database, tokens,
   WorkManager job, caches and preferences) are removed once at start by `LegacyLibreChatCleanup`;
   a LibreChat account's global profile is moved under the device keys first.
+- **The relay's demand notification** (14/12/2026, Raphaël: « taper le corps ne fait rien ») opens
+  the Réseau local screen: its body has a `contentIntent` (`EXTRA_OPEN_RELAY`, no id in the intent,
+  the activity is exported); the pending demand stays in `AndroidLocalRelay`, which expires it at
+  its own deadline (`PendingDemands`, `demandExpiresAtMs`: published + 120 s, the spec's
+  `DEMAND_TTL_S`). Accepting still goes through the WebSocket `hello` with `"demande"`, never a POST.
 
 ## Koin graph
 
