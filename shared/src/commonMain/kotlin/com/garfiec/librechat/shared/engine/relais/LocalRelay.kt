@@ -24,6 +24,13 @@ interface LocalRelay {
 
     /** Answers the pending demand: opens for its duration. */
     fun answerPending(allow: Boolean)
+
+    /** A tapped notification asks to show the Réseau local screen (14/12/2026). */
+    val screenRequest: StateFlow<Boolean>
+
+    fun requestScreen()
+
+    fun consumeScreenRequest()
 }
 
 /** The relay is off, or open for [minutes] left, or closing. */
