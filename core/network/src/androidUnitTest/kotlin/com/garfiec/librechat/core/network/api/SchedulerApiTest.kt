@@ -35,7 +35,7 @@ class SchedulerApiTest {
     private val etat = """
         {"missions":[{"nom":"sante-serveur-mcp","profil":"veille","active":true,
         "cron":"10 6 * * *","quand":null,"fuseau":"Europe/Paris",
-        "prochaine":"2026-08-24T08:10+02:00","connecteurs":["fichiers","imap"],
+        "prochaine":"2026-08-24T08:10+02:00","due":"2026-08-23T08:10+02:00","connecteurs":["fichiers","imap"],
         "outils_declares":7,"modele":null,"timeout_s":900,"budget_tokens":700000,
         "plafond_appels":12,"notifier":true,"en_cours":false,
         "derniere":{"debut":"2026-08-23T10:23:08+00:00","fin":"2026-08-23T10:24:57+00:00",
@@ -58,6 +58,7 @@ class SchedulerApiTest {
         assertThat(mission.enabled).isTrue()
         assertThat(mission.cron).isEqualTo("10 6 * * *")
         assertThat(mission.nextRun).isEqualTo("2026-08-24T08:10+02:00")
+        assertThat(mission.dueSince).isEqualTo("2026-08-23T08:10+02:00")
         assertThat(mission.declaredTools).isEqualTo(7)
         assertThat(mission.toolCallCeiling).isEqualTo(12)
         assertThat(mission.lastRun?.tokens).isEqualTo(216_775)
