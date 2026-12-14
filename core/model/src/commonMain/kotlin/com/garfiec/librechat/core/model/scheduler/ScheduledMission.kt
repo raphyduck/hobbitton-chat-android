@@ -22,6 +22,12 @@ data class ScheduledMission(
     @SerialName("fuseau") val timeZone: String = "",
     /** Next due time, ISO 8601. Null when a one-shot has already fired, or a cron is broken. */
     @SerialName("prochaine") val nextRun: String? = null,
+    /**
+     * The due time of a run that has not started yet, ISO 8601 (14/12/2026, Raphaël: « Pourquoi ça
+     * n'a pas tourné aujourd'hui », a Monday mission waiting behind others read « Next Mon 21 Dec »).
+     * Null when nothing waits, and from a scheduler that does not say.
+     */
+    @SerialName("due") val dueSince: String? = null,
     @SerialName("connecteurs") val connectors: List<String> = emptyList(),
     /**
      * How many tools this mission declares to the model on **every** turn. It is this number,

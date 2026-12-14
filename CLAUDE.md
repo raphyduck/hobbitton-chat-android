@@ -110,7 +110,10 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   and the rewrite on a change of role are gone. Rules accumulate and the last match wins: the
   scheduler writes nothing when the end of the rules in place is already its own.
 - **Programmées** (ex Tasks tab): the scheduler's entries only, recurring then one-shot, each row
-  opening its actions. Their runs are not listed there: they are conversations, named after their
+  opening its actions. A mission whose run is due and has not started (the scheduler's queue full, a
+  restart) reads « En attente depuis … » in place of the cron's next date (14/12/2026, Raphaël:
+  « Pourquoi ça n'a pas tourné aujourd'hui »; the scheduler's `due`, `ScheduledMission.dueSince`).
+  Their runs are not listed there: they are conversations, named after their
   mission with a small clock (`EngineChatSummary.scheduled`). `classifySession` still leaves out a
   session that has said nothing yet.
 - **Drawer and Conversations** (Raphaël's rule, 19/10/2026: the two lists show the same sessions;

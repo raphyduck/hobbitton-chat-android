@@ -73,6 +73,7 @@ import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_delete
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_delete_body
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_delete_title
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_disable
+import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_due
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_edit
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_enable
 import com.garfiec.librechat.feature.tasks.resources.tasks_scheduled_hide_runs
@@ -226,7 +227,7 @@ internal fun ScheduledMissionRow(
     }
 }
 
-/** « 0 7 * * 1-5 · 14 outils par tour · Prochaine 2026-10-13T07:00 », or « Suspendue », or « En cours ». */
+/** « 0 7 * * 1-5 · 14 outils par tour · Prochaine 2026-10-13T07:00 », or « Suspendue », « En cours », « En attente depuis … ». */
 @Composable
 internal fun ScheduledMission.scheduleLine(): String {
     // Said as a person says it (19/10/2026): « Du lundi au vendredi à 7 h », not « 0 7 * * 1-5 ».
@@ -235,6 +236,8 @@ internal fun ScheduledMission.scheduleLine(): String {
     val state = when {
         running -> stringResource(Res.string.tasks_state_running)
         !enabled -> stringResource(Res.string.tasks_scheduled_suspended)
+        // Due and not started yet: said so, never as the cron's next date (14/12/2026).
+        dueSince != null -> stringResource(Res.string.tasks_scheduled_due, humanDateTime(dueSince!!, words))
         // A one-shot's next run is its date, already said.
         nextRun != null && cron != null -> stringResource(Res.string.tasks_scheduled_next, humanDateTime(nextRun!!, words))
         else -> null

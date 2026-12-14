@@ -32,6 +32,7 @@
     <string name="tasks_scheduled_show_runs">Montrer dans les conversations</string>
     <string name="tasks_scheduled_suspended">Suspendue</string>
     <string name="tasks_scheduled_next">Prochaine %1$s</string>
+    <string name="tasks_scheduled_due">En attente depuis %1$s</string>
     <string name="tasks_scheduled_never">Jamais lancée</string>
     <string name="tasks_scheduled_last_ok">Dernier passage %1$s</string>
     <string name="tasks_scheduled_last_failed">Dernier passage en échec : %1$s</string>
