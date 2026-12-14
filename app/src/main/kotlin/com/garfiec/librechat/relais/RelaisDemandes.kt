@@ -11,10 +11,10 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
+import com.garfiec.librechat.MainActivity
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDemand
-import com.garfiec.librechat.MainActivity
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
@@ -24,10 +24,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.max
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.max
 
 /**
  * The demands of the relay as the person sees them (09/12/2026): a notification with Accepter and

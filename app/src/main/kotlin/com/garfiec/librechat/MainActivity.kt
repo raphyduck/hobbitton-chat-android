@@ -46,8 +46,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.attention.AndroidAttentionNotifier
-import com.garfiec.librechat.relais.AndroidLocalRelay
-import com.garfiec.librechat.relais.RelaisDemandes
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.common.network.ConnectivityObserver
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
@@ -63,6 +61,8 @@ import com.garfiec.librechat.feature.tasks.components.stageSharedUris
 import com.garfiec.librechat.feature.tasks.share.PendingShare
 import com.garfiec.librechat.feature.tasks.share.ShareIntake
 import com.garfiec.librechat.push.PushService
+import com.garfiec.librechat.relais.AndroidLocalRelay
+import com.garfiec.librechat.relais.RelaisDemandes
 import com.garfiec.librechat.shared.engine.EngineNavHost
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
