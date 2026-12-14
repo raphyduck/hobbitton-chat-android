@@ -46,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.attention.AndroidAttentionNotifier
+import com.garfiec.librechat.relais.AndroidLocalRelay
+import com.garfiec.librechat.relais.RelaisDemandes
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.common.network.ConnectivityObserver
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
@@ -77,6 +79,7 @@ class MainActivity : FragmentActivity() {
     private val settingsDataStore: SettingsDataStore by inject()
     private val engineCallbacks: EngineCallbackDelivery by inject()
     private val conversationRequests: ConversationRequests by inject()
+    private val localRelay: AndroidLocalRelay by inject()
     private val shareIntake: ShareIntake by inject()
 
     /** Android 13+: posting a notification needs the person's leave, asked at run time. */
@@ -239,6 +242,11 @@ class MainActivity : FragmentActivity() {
         // A tapped notification (a question, a reply ready): the shell opens its conversation.
         AndroidAttentionNotifier.conversationOf(intent)?.let { conversation ->
             conversationRequests.open(conversation)
+            return
+        }
+        // A tapped relay demand (14/12/2026): the Réseau local screen, which reads the demand itself.
+        if (intent?.getBooleanExtra(RelaisDemandes.EXTRA_OPEN_RELAY, false) == true) {
+            localRelay.requestScreen()
             return
         }
         val uri = intent?.data ?: return

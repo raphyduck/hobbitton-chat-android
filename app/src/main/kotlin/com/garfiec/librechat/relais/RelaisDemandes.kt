@@ -14,6 +14,7 @@ import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDemand
+import com.garfiec.librechat.MainActivity
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
@@ -23,14 +24,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
 /**
- * The demands of the relay as the person sees them (09/12/2026): a notification with Autoriser and
+ * The demands of the relay as the person sees them (09/12/2026): a notification with Accepter and
  * Refuser, the refusal sent back to the scheduler. A demand opens the relay when the person answers
- * Autoriser, or by itself on a trusted Wi-Fi (spec §1, 09/12/2026); otherwise the notification alone
+ * Accepter, or by itself on a trusted Wi-Fi (spec §1, 09/12/2026); otherwise the notification alone
  * opens nothing.
  */
 object RelaisDemandes {
@@ -44,13 +46,17 @@ object RelaisDemandes {
     const val EXTRA_ID = RelaisService.EXTRA_DEMAND
     const val EXTRA_MINUTES = "minutes"
 
+    /** The notification's body opens the Réseau local screen; the intent carries no id (14/12/2026). */
+    const val EXTRA_OPEN_RELAY = "at.hobbitton.chat.extra.RELAIS_LAN"
+    private const val REQUEST_OPEN = 3
+
     /** Délai laissé à l'ouverture automatique avant de vérifier son résultat (repli sur la notification). */
     private const val AUTO_OPEN_CHECK_MS = 1_500L
 
     /**
      * Entry point for a demand from the push (spec §1, 09/12/2026). On a trusted Wi-Fi the relay
      * opens by itself, without a tap; otherwise (or if that opening did not happen) the demand is
-     * shown with its two buttons as before.
+     * shown with its two buttons as before. [expiresAtMs] is the demand's own deadline (epoch ms).
      *
      * Opening from the background can fail: Android refuses a foreground-service start from the
      * background in some states (FGS restrictions). [AndroidLocalRelay.open] then closes the relay,
@@ -61,15 +67,16 @@ object RelaisDemandes {
         context: Context,
         relay: AndroidLocalRelay,
         demand: RelayDemand,
+        expiresAtMs: Long,
         scope: CoroutineScope,
     ) {
         scope.launch {
             if (relay.isOnTrustedWifi()) {
                 relay.answer(demand.id, demand.minutes, true)
                 delay(AUTO_OPEN_CHECK_MS)
-                if (relay.state.value !is LocalRelayState.Open) show(context, relay, demand)
+                if (relay.state.value !is LocalRelayState.Open) show(context, relay, demand, expiresAtMs)
             } else {
-                show(context, relay, demand)
+                show(context, relay, demand, expiresAtMs)
             }
         }
     }
@@ -78,8 +85,13 @@ object RelaisDemandes {
      * Holds the demand in the relay (it shows on the Réseau local screen, without opening anything),
      * then shows it with its two buttons. Silent on the notification when they are refused.
      */
-    private fun show(context: Context, relay: AndroidLocalRelay, demand: RelayDemand) {
-        relay.offer(PendingDemand(demand.id, demand.motif, demand.minutes, demand.demandeur))
+    private fun show(context: Context, relay: AndroidLocalRelay, demand: RelayDemand, expiresAtMs: Long) {
+        // Une demande déjà échue n'est ni tenue ni affichée.
+        if (expiresAtMs <= System.currentTimeMillis()) {
+            Logger.w { "Relay: demand expired before it was shown" }
+            return
+        }
+        relay.offer(PendingDemand(demand.id, demand.motif, demand.minutes, demand.demandeur), expiresAtMs)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -96,14 +108,26 @@ object RelaisDemandes {
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Relais réseau local")
             .setContentText("Eva demande l'accès à ton réseau local : ${demand.motif}")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Eva demande l'accès à ton réseau local : ${demand.motif}"))
             .setSubText("${demand.demandeur} · ${demand.minutes} min")
             .setAutoCancel(true)
-            .setTimeoutAfter(RelayProtocol.DEMAND_TTL_S * 1000)
+            .setContentIntent(openIntent(context))
+            .setTimeoutAfter(max(expiresAtMs - System.currentTimeMillis(), 1L))
             .addAction(0, "Accepter", action(context, ACTION_ALLOW, demand, 1))
             .addAction(0, "Refuser", action(context, ACTION_REFUSE, demand, 2))
             .build()
         manager.notify(NOTIFICATION_ID, notification)
     }
+
+    /** The body's tap opens the app on the Réseau local screen. Explicit, no id: the activity is exported. */
+    private fun openIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        REQUEST_OPEN,
+        Intent(context, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_OPEN_RELAY, true),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     /** The button's intent goes to [RelaisService] (foreground start), which answers it. Not exported. */
     private fun action(context: Context, name: String, demand: RelayDemand, request: Int): PendingIntent =

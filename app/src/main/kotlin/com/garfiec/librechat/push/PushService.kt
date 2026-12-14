@@ -22,6 +22,7 @@ import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
 import com.garfiec.librechat.core.data.engine.PushKind
 import com.garfiec.librechat.core.data.engine.attentionWatcherRunning
+import com.garfiec.librechat.core.data.engine.demandExpiresAtMs
 import com.garfiec.librechat.core.data.engine.isFreshDemand
 import com.garfiec.librechat.core.data.engine.parsePushLine
 import com.garfiec.librechat.core.data.engine.shouldNotifyPush
@@ -157,8 +158,9 @@ class PushService : Service() {
                     if (message.kind == PushKind.RELAIS_LAN) {
                         // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
                         if (isFreshDemand(message.time, System.currentTimeMillis())) {
+                            val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L // la date est connue ici
                             parseRelayDemand(message.text, message.click)?.let {
-                                RelaisDemandes.onDemand(applicationContext, relay, it, scope)
+                                RelaisDemandes.onDemand(applicationContext, relay, it, expiresAtMs, scope)
                             }
                         }
                         continue
