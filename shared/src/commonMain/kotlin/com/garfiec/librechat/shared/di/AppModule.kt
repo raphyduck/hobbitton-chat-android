@@ -44,6 +44,7 @@ val sharedAppModule = module {
             scheduler = getOrNull<SchedulerRepository>(),
             diagnostics = getOrNull<DiagnosticLogShare>(),
             localRelayAvailable = getOrNull<com.garfiec.librechat.shared.engine.relais.LocalRelay>() != null,
+            localRelay = getOrNull<com.garfiec.librechat.shared.engine.relais.LocalRelay>(),
             transcripts = getOrNull<TranscriptCache>(),
             conversationModels = getOrNull<ConversationModelStore>(),
             deviceSession = getOrNull<DeviceSession>(),

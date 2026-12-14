@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import com.garfiec.librechat.shared.engine.relais.LocalRelay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
@@ -93,6 +94,8 @@ class EngineShellViewModel(
     private val scheduler: SchedulerRepository? = null,
     /** The phone's local relay (09/12/2026): null without it, and the Settings row is then hidden. */
     val localRelayAvailable: Boolean = false,
+    /** The relay, for a tapped demand's request to show its screen (14/12/2026). Null without it. */
+    private val localRelay: LocalRelay? = null,
     /** The phone's share sheet for the diagnostic log (Settings → Plateforme, 20/10/2026). Null in tests. */
     private val diagnostics: DiagnosticLogShare? = null,
     /** The tails of the conversations kept on this device: forgotten at sign-out (26/10/2026). */
@@ -166,6 +169,14 @@ class EngineShellViewModel(
     /** A conversation a notification asked to open, until the shell has opened it. */
     val openRequest: StateFlow<OpenConversation?> = conversationRequests?.pending
         ?: MutableStateFlow<OpenConversation?>(null).asStateFlow()
+
+    /** A tapped relay demand asks to show the Réseau local screen (14/12/2026). */
+    val relayScreenRequest: StateFlow<Boolean> = localRelay?.screenRequest
+        ?: MutableStateFlow(false).asStateFlow()
+
+    fun consumeRelayScreenRequest() {
+        localRelay?.consumeScreenRequest()
+    }
 
     /**
      * What another app shared into Eva (09/11/2026): the shell shows the chooser while its target
