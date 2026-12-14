@@ -87,7 +87,8 @@ class PushTest {
 
     @Test
     fun `a relay demand expires 120 seconds after its publication`() {
-        assertEquals(1_000_120_000L, demandExpiresAtMs(1_000L))
+        // time est en secondes : 1 000 s + 120 s, en ms.
+        assertEquals(1_120_000L, demandExpiresAtMs(1_000L))
         assertNull(demandExpiresAtMs(null))
     }
 
