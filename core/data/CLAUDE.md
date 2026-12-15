@@ -32,8 +32,8 @@ The engine's and the portal's data layer, and the app's preferences.
   (androidMain, one per model in `androidSpeechModelLibrary`, bound in `engineModule`) downloads
   through the DownloadManager over Wi-Fi only into the model's directory under the external files
   directory as `.part`, hashes each file once all are down, renames them and writes a `ready`
-  mark; it follows a download again at the next start (its ids in `eva_speech_model`, the choice under
-  `chosen`). The DownloadManager is polled
+  mark; it follows a download again at the next start (its ids in `eva_speech_model`, a key per
+  model, Parakeet's the one of before; the choice under `chosen`). The DownloadManager is polled
   every second while the state is watched, every 30 s otherwise (`awaitNextPoll`, E1,
   19/11/2026): a download's end can then be noticed up to 30 s late. Settings collect the states
   for as long as the page is composed, the composer reads the model at the tap.
