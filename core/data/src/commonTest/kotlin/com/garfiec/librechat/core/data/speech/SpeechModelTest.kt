@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * The dictation models' downloads (11/11/2026; a choice of models since 20/11/2026, two since 23/11): the
+ * The dictation model's download (11/11/2026; a choice of models from 20/11 to 15/12/2026): the
  * files pinned to one revision, the state read off their downloads, and the model in use.
  */
 class SpeechModelTest {
@@ -16,7 +16,6 @@ class SpeechModelTest {
     fun `each model is pinned to its revision and weighs what Settings announces`() {
         val pinned = mapOf(
             SpeechModels.PARAKEET to ("ed5d745623472f97cfc2e6c2916ee248798fc5a8" to 671_220_638L),
-            SpeechModels.CANARY_FLASH to ("9077164e0d3dd1d5353743e89ceaa1d3a770838c" to 207_813_900L),
         )
         assertEquals(SpeechModels.ALL, pinned.keys.toList())
         pinned.forEach { (model, expected) ->
@@ -40,40 +39,50 @@ class SpeechModelTest {
         }
         // A withdrawn model's folder is cleared at start: never one a listed model still uses.
         assertTrue(SpeechModels.RETIRED_DIRECTORIES.none { retired -> SpeechModels.ALL.any { it.directory == retired } })
+        // Both withdrawn Canary models: their folders (208 MB and 1,39 GB) are cleared from the phone at start.
+        assertTrue("speech/canary-180m-flash-int8" in SpeechModels.RETIRED_DIRECTORIES)
+        assertTrue("speech/canary-1b-v2-int8" in SpeechModels.RETIRED_DIRECTORIES)
     }
 
     @Test
     fun `the dictation goes through the chosen model once installed, else the first installed`() {
         val absent = SpeechModelState.Absent
         val parakeet = ready(SpeechModels.PARAKEET)
-        val flash = ready(SpeechModels.CANARY_FLASH)
+        val other = ready(OTHER)
         assertNull(activeSpeechModel(chosen = null, states = listOf(absent, absent)))
-        assertEquals(SpeechModels.PARAKEET, activeSpeechModel(null, listOf(parakeet, flash))?.model)
-        assertEquals(SpeechModels.CANARY_FLASH, activeSpeechModel("canary-180m-flash", listOf(parakeet, flash))?.model)
+        assertEquals(SpeechModels.PARAKEET, activeSpeechModel(null, listOf(parakeet, other))?.model)
+        assertEquals(OTHER, activeSpeechModel(OTHER.id, listOf(parakeet, other))?.model)
         // The chosen one still downloads: the installed one serves meanwhile.
         val downloading = SpeechModelState.Downloading(done = 1, total = 2)
-        assertEquals(SpeechModels.PARAKEET, activeSpeechModel("canary-180m-flash", listOf(parakeet, downloading))?.model)
-        // A choice kept from a version that offered a model since withdrawn (Canary 1B v2).
-        assertEquals(SpeechModels.PARAKEET, activeSpeechModel("canary-1b-v2", listOf(parakeet, flash))?.model)
+        assertEquals(SpeechModels.PARAKEET, activeSpeechModel(OTHER.id, listOf(parakeet, downloading))?.model)
+        // A choice kept from a version that offered a model since withdrawn (Canary 180M Flash, Canary 1B v2)
+        // falls back on the first installed.
+        assertEquals(SpeechModels.PARAKEET, activeSpeechModel("canary-180m-flash", listOf(parakeet))?.model)
+        assertEquals(SpeechModels.PARAKEET, activeSpeechModel("canary-1b-v2", listOf(parakeet))?.model)
     }
 
     @Test
     fun `the library keeps the person's choice, and a choice read back never overrides it`() {
         val kept = mutableListOf<String>()
-        val stores = listOf(FixedStore(SpeechModels.PARAKEET), FixedStore(SpeechModels.CANARY_FLASH))
+        val stores = listOf(FixedStore(SpeechModels.PARAKEET), FixedStore(OTHER))
         val library = SpeechModelLibrary(stores, remember = { kept += it })
         assertNull(library.active())
         stores.forEach { it.state.value = ready(it.model) }
         assertEquals(SpeechModels.PARAKEET, library.active()?.model)
 
-        library.restore("canary-180m-flash")
-        assertEquals(SpeechModels.CANARY_FLASH, library.active()?.model)
+        library.restore(OTHER.id)
+        assertEquals(OTHER, library.active()?.model)
         assertEquals(emptyList(), kept)
 
         library.choose("parakeet-tdt-0.6b-v3")
-        library.restore("canary-180m-flash")
+        library.restore(OTHER.id)
         assertEquals(SpeechModels.PARAKEET, library.active()?.model)
         assertEquals(listOf("parakeet-tdt-0.6b-v3"), kept)
+
+        // With Parakeet alone, a choice kept from a withdrawn Canary falls back on it.
+        val alone = SpeechModelLibrary(listOf(FixedStore(SpeechModels.PARAKEET).also { it.state.value = ready(it.model) }))
+        alone.restore("canary-180m-flash")
+        assertEquals(SpeechModels.PARAKEET, alone.active()?.model)
     }
 
     @Test
@@ -97,6 +106,9 @@ class SpeechModelTest {
             downloadState(listOf(FileDownload.DONE to 1L, FileDownload.MISSING to 0L), 3),
         )
     }
+
+    /** A second model, only to test the choice between two: no model of the app is named so. */
+    private val OTHER: SpeechModel = SpeechModels.PARAKEET.copy(id = "other", name = "Other", directory = "speech/other")
 
     private fun ready(model: SpeechModel) = SpeechModelState.Ready(
         SpeechModelPaths(

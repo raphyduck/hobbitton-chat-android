@@ -11,12 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * against its SHA-256 before it is used; the voice never leaves the phone. Every export is pinned
  * to one revision: a file changed upstream is not ours.
  *
- * Two to choose from (20/11/2026, Raphaël: Parakeet « mélange anglais et français allègrement »,
- * then « essaie Canary … Ajoute le Canary Flash et pas Flash et je testerai »): Parakeet guesses
- * the language of each stretch of speech and nothing can fix it; NVIDIA's Canary models are told
- * the language they hear and the one they write, French for both here, so their output is French
- * whatever was said. Canary 1B v2, the third and heaviest, was withdrawn on 23/11/2026 at his
- * request (« Retire ça »): Parakeet and Canary 180M Flash remain.
+ * One model: Parakeet TDT 0.6B v3. It was offered beside two NVIDIA Canary models (20/11/2026, to
+ * compare French with Parakeet, which guesses the language of each stretch of speech): Canary 1B v2
+ * was withdrawn on 23/11/2026 (« Retire ça »), Canary 180M Flash on 15/12/2026, after a trial, when
+ * Raphaël kept Parakeet. Their folders are cleared from the phone at start ([RETIRED_DIRECTORIES]).
  */
 object SpeechModels {
     private const val VAD_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
@@ -66,56 +64,23 @@ object SpeechModels {
         )
     }
 
-    /** Canary 180M Flash: English, Spanish, German, French; small and quick. sherpa-onnx's int8 export. */
-    val CANARY_FLASH: SpeechModel = run {
-        val base = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8" +
-            "/resolve/9077164e0d3dd1d5353743e89ceaa1d3a770838c"
-        SpeechModel(
-            id = "canary-180m-flash",
-            name = "Canary 180M Flash",
-            directory = "speech/canary-180m-flash-int8",
-            kind = SpeechModelKind.CANARY,
-            encoder = SpeechModelFile(
-                name = "encoder.int8.onnx",
-                url = "$base/encoder.int8.onnx",
-                bytes = 132_678_643,
-                sha256 = "7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f",
-            ),
-            decoder = SpeechModelFile(
-                name = "decoder.int8.onnx",
-                url = "$base/decoder.int8.onnx",
-                bytes = 74_437_848,
-                sha256 = "e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2",
-            ),
-            joiner = null,
-            tokens = SpeechModelFile(
-                name = "tokens.txt",
-                url = "$base/tokens.txt",
-                bytes = 53_555,
-                sha256 = "2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77",
-            ),
-            vad = VAD,
-        )
-    }
-
     /** In the order Settings lists them; the first one installed serves until another is chosen. */
-    val ALL: List<SpeechModel> = listOf(PARAKEET, CANARY_FLASH)
+    val ALL: List<SpeechModel> = listOf(PARAKEET)
 
     /**
      * Where the models this app no longer offers kept their files: removed from the phone at
      * start, since nothing in Settings can delete them any more. Canary 1B v2 (1,39 GB, a
      * community export) was offered from 20/11 to 23/11/2026, when Raphaël had it withdrawn.
+     * Canary 180M Flash (208 MB) was offered from 20/11 to 15/12/2026, when Raphaël kept Parakeet
+     * after a trial.
      */
-    val RETIRED_DIRECTORIES: List<String> = listOf("speech/canary-1b-v2-int8")
+    val RETIRED_DIRECTORIES: List<String> = listOf("speech/canary-1b-v2-int8", "speech/canary-180m-flash-int8")
 }
 
 /** How sherpa-onnx reads a model. */
 enum class SpeechModelKind {
     /** Encoder, decoder and joiner (Parakeet TDT): the language is the model's guess. */
     TRANSDUCER,
-
-    /** Encoder and decoder (Canary): the languages heard and written are given to it. */
-    CANARY,
 }
 
 /**
