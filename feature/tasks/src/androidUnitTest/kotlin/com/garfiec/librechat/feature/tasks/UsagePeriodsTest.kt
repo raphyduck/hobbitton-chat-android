@@ -54,5 +54,16 @@ class UsagePeriodsTest {
         // The 30 days failed: no report, never a zero.
         viewModel.selectPeriod(UsagePeriod.MONTH)
         assertThat(viewModel.state.value.consumption).isNull()
+        assertThat(viewModel.state.value.spendFailure).isEqualTo("gateway down")
+    }
+
+    @Test
+    fun `no window answering still says why`() {
+        // 15/12/2026: the three reads timed out and the page showed the providers alone.
+        coEvery { scheduler.consumption(any()) } throws IllegalStateException("Request timeout")
+        val state = UsageViewModel(scheduler).state.value
+        assertThat(state.loading).isFalse()
+        assertThat(state.consumptions).isEmpty()
+        assertThat(state.spendFailure).isEqualTo("Request timeout")
     }
 }

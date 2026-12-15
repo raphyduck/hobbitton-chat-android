@@ -391,7 +391,10 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   (11/11/2026, Raphaël: « sur 7 jours, mais également sur 24 heures et sur 30 jours »): the
   scheduler's `consommation(jours=1, 7, 30)`, a segmented « Aujourd'hui · 7 jours · 30 jours »
   switching between them (`UsagePeriod`, the week first). The gateway counts by calendar day, so the
-  shortest is today since midnight, not a sliding 24 hours. A window whose read failed says so.
+  shortest is today since midnight, not a sliding 24 hours. A window whose read failed says so. So does
+  the page when none of the three answered, with the scheduler's own words (15/12/2026, Raphaël:
+  « Page usage doesn't load properly »; the scheduler's report had grown past the app's 15 s and the
+  whole section was left out; `UsageUiState.spendFailure`).
 - **Global instructions** (`GlobalProfile`, sent as `system` on every chat and task turn) are edited
   from Settings → Instructions (`EngineInstructionsScreen`) and stored on the device
   (`GlobalProfileStore`, `device:` keys).

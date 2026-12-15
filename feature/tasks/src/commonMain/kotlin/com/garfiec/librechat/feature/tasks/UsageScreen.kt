@@ -121,7 +121,7 @@ fun UsageScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.consumptions.isNotEmpty()) {
+                    if (state.consumptions.isNotEmpty() || state.spendFailure != null) {
                         item(key = "spend-header") { UsageSectionHeader(stringResource(Res.string.tasks_spend_header)) }
                         item(key = "spend-period") {
                             PeriodPicker(selected = state.period, onPick = viewModel::selectPeriod)
@@ -134,7 +134,10 @@ fun UsageScreen(
                                 // This window's read failed while another's landed: say so rather
                                 // than draw an empty card, which would read as « nothing spent ».
                                 Text(
-                                    stringResource(Res.string.tasks_spend_unavailable),
+                                    listOfNotNull(
+                                        stringResource(Res.string.tasks_spend_unavailable),
+                                        state.spendFailure,
+                                    ).joinToString("\n"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
