@@ -46,9 +46,8 @@ import org.koin.mp.KoinPlatform
 
 /**
  * Three ways behind one two-state button, when [onDevice] asks for the phone: a model run on the
- * phone ([ParakeetDictation], 11/11/2026; Parakeet or a Canary, the one chosen in Settings →
- * Dictée, 20/11/2026) once one is downloaded, else
- * the phone's own speech recognition ([PhoneDictation]) where it has one; otherwise a
+ * phone ([ParakeetDictation], 11/11/2026; the Parakeet model downloaded in Settings → Dictée)
+ * once it is there, else the phone's own speech recognition ([PhoneDictation]) where it has one; otherwise a
  * MediaRecorder whose take goes to the scheduler. The recorder's blocking calls (prepare/start/stop
  * and the file read) run on the IO dispatcher; the recognizer lives on the main thread, as it must.
  */

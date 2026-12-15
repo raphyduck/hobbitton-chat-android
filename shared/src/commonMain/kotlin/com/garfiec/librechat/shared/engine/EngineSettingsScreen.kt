@@ -72,7 +72,6 @@ import com.garfiec.librechat.core.data.speech.SpeechModel
 import com.garfiec.librechat.core.data.speech.SpeechModelFailure
 import com.garfiec.librechat.core.data.speech.SpeechModelLibrary
 import com.garfiec.librechat.core.data.speech.SpeechModelState
-import com.garfiec.librechat.core.data.speech.SpeechModels
 import com.garfiec.librechat.core.data.speech.activeSpeechModel
 import com.garfiec.librechat.core.model.engine.EngineSelectableModel
 import com.garfiec.librechat.core.network.engine.EngineAccess
@@ -130,7 +129,6 @@ import com.garfiec.librechat.shared.resources.engine_settings_sign_out
 import com.garfiec.librechat.shared.resources.engine_settings_sign_out_confirm
 import com.garfiec.librechat.shared.resources.engine_settings_sign_out_hint
 import com.garfiec.librechat.shared.resources.engine_settings_speech_model_absent
-import com.garfiec.librechat.shared.resources.engine_settings_speech_model_canary_flash
 import com.garfiec.librechat.shared.resources.engine_settings_speech_model_cancel
 import com.garfiec.librechat.shared.resources.engine_settings_speech_model_delete
 import com.garfiec.librechat.shared.resources.engine_settings_speech_model_download
@@ -595,8 +593,7 @@ private fun AccountHeader(account: DrawerAccount) {
 /**
  * The dictation models the phone runs itself (11/11/2026, Raphaël: « On va tout faire sur le
  * téléphone »): each downloaded once over Wi-Fi, then the phone's dictation goes through the one
- * chosen here (20/11/2026: Parakeet and two Canary to compare; the one just asked for is the
- * choice, a tap on an installed one changes it). Absent from a phone that cannot run them, and
+ * chosen here (one model since 15/12/2026; a tap on an installed one makes it the choice). Absent from a phone that cannot run them, and
  * wherever the engine's graph is not started.
  *
  * The states are collected for as long as the page is composed, not through this entry's
@@ -643,7 +640,7 @@ internal fun SpeechModelRow(
 ) {
     val total = megabytes(model.totalBytes)
     val supporting = when (state) {
-        SpeechModelState.Absent -> stringResource(model.blurb(), total)
+        SpeechModelState.Absent -> stringResource(Res.string.engine_settings_speech_model_absent, total)
         is SpeechModelState.Downloading -> stringResource(
             if (state.waitingForWifi) {
                 Res.string.engine_settings_speech_model_waiting
@@ -709,12 +706,6 @@ internal fun SpeechModelRow(
             Spacer(Modifier.height(8.dp))
         }
     }
-}
-
-/** What a model is, in a line, before it is downloaded. */
-private fun SpeechModel.blurb(): StringResource = when (id) {
-    SpeechModels.CANARY_FLASH.id -> Res.string.engine_settings_speech_model_canary_flash
-    else -> Res.string.engine_settings_speech_model_absent
 }
 
 /** Bytes as whole megabytes, as the download's sizes are read. */

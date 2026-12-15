@@ -295,22 +295,15 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   its GitHub release (an `ivy` repository in `settings.gradle.kts`), its SHA-256 pinned in `gradle/verification-metadata.xml` (S3, 19/11/2026: the one artifact the build checks, every other trusted; a new version of the AAR needs its digest there or the build fails), its classes kept from R8
   (`proguard-rules.pro`), its 32-bit libraries left out of the APK: a 32-bit phone is not offered
   the model (`SpeechModelStore.supported`).
-  **Two models to choose from** (20/11/2026, Raphaël: Parakeet « mélange anglais et français
-  allègrement de manière à ce que ça soit incompréhensible », then « essaie Canary … Ajoute le
-  Canary Flash et pas Flash et je testerai »). Parakeet v3 guesses the language of each stretch
-  and has no setting to fix it. NVIDIA's Canary models take the language heard and the language
-  written: both French here (`DICTATION_LANGUAGE`), so the text is French whatever was said
-  (English speech comes out translated). Settings → Dictée lists them (`SpeechModels`:
-  Parakeet 671 MB and Canary 180M Flash 208 MB, both from the sherpa-onnx project's exports,
-  each pinned to a revision and SHA-256; Canary 1B v2, 1,39 GB from a community export, was a
-  third from 20/11 to 23/11/2026, when Raphaël had it withdrawn, « Retire ça »: its folder is
-  cleared from the phone at start, `SpeechModels.RETIRED_DIRECTORIES`), a store per model
-  (`AndroidSpeechModelStore(context, model)`), and the installed ones carry a radio button: the
-  dictation goes through the chosen one, the one last asked for by default
-  (`SpeechModelLibrary`, `activeSpeechModel`). `ParakeetEngine` reads a Canary through
-  sherpa-onnx's `OfflineCanaryModelConfig` (128 mel bins, `srcLang` = `tgtLang` = `fr`). The
-  composer reads the model at the tap (`library.active()`), no collector: v2026.11.35 had bound
-  it to the entry's lifecycle. The journal names who heard each dictation (tag `Dictation`), each
+  **One model** (15/12/2026, Raphaël, after a trial: « garder Parakeet »): Settings → Dictée offers
+  Parakeet TDT 0.6B v3 alone (`SpeechModels.PARAKEET`, 671 MB, its revision and each file's SHA-256
+  pinned). Before it, two NVIDIA Canary models were offered to compare (20/11/2026: Canary 180M Flash,
+  208 MB; and Canary 1B v2, 1,39 GB, withdrawn on 23/11/2026, « Retire ça »). Their folders are cleared
+  from the phone at start, `SpeechModels.RETIRED_DIRECTORIES`; a choice kept on a withdrawn model falls
+  back on the first installed one (`activeSpeechModel`, Parakeet). The store per model
+  (`AndroidSpeechModelStore(context, model)`) and the library's choice (`SpeechModelLibrary`) stay, and
+  the dictation goes through the chosen model, read at the tap (`library.active()`), no collector: v2026.11.35 had bound
+  it to the entry's lifecycle. The journal names who heard each dictation (tag `Dictation`) and each
   model's load time and each sentence's decoding time (`ParakeetDictation`), never the words.
 - **Videos and large files** (06/11/2026, Raphaël: « il faut pouvoir ajouter des vidéos également »;
   a leak video he sent never reached the agent: past 16 MB the picker silently staged nothing). A
