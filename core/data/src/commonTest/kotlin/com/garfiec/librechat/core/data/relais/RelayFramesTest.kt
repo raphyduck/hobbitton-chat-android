@@ -29,6 +29,20 @@ class RelayFramesTest {
     }
 
     @Test
+    fun `flow ids from 127 to 65535 round-trip, the byte above 0x7F included`() {
+        for (id in listOf(127, 128, 255, 256, 384, 65535)) {
+            val (stream, body) = decodeData(encodeData(id, byteArrayOf(9)))!!
+            assertEquals(id, stream, "flux $id")
+            assertContentEquals(byteArrayOf(9), body, "flux $id")
+        }
+    }
+
+    @Test
+    fun `a flow id whose low byte is 0x80 reads as 128, not -128`() {
+        assertEquals(128, decodeData(byteArrayOf(0, 0, 0, 0x80.toByte()))!!.first)
+    }
+
+    @Test
     fun `a frame shorter than its header is refused`() {
         assertNull(decodeData(byteArrayOf(0, 0, 1)))
     }
