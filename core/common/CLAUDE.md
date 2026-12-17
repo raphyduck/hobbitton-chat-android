@@ -5,9 +5,8 @@ dependency.
 
 ## What This Module Provides
 
-- **`ApiException`** (`result/`): a non-2xx answer with its status, read by the portal's token
-  client to tell a refusal from a hiccup. The `Result` / `safeApiCall` layer around it went with
-  LibreChat (26/10/2026, the review).
+- The `Result` / `safeApiCall` layer went with LibreChat (26/10/2026, the review), and
+  `ApiException` with it (17/12/2026: no client validates responses any more, so nothing raised it).
 - **Dispatchers and scope** (`di/`): `KoinQualifiers.IO` / `Default` for dispatchers,
   `ApplicationScope` for the process-long coroutine scope, and the qualifiers of the engine's,
   scheduler's and portal's HTTP clients. Always inject dispatchers — never hardcode
