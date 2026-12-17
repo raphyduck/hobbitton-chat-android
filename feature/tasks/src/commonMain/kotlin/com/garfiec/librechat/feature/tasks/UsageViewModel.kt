@@ -44,6 +44,13 @@ data class UsageUiState(
      * about money is a claim, and it would be false here.
      */
     val consumptions: Map<UsagePeriod, Consumption> = emptyMap(),
+    /**
+     * Why a window has no report, in the scheduler's own words: the last read that failed. With it
+     * the screen says the spend could not be read, even when no window answered (15/12/2026,
+     * Raphaël: « Page usage doesn't load properly »; the three reads had timed out and the whole
+     * section was left out, as if there were nothing to show).
+     */
+    val spendFailure: String? = null,
     /** The window on screen; the week, as before the other two existed. */
     val period: UsagePeriod = UsagePeriod.WEEK,
     /**
@@ -75,19 +82,26 @@ class UsageViewModel(
             val configured = runCatching { scheduler.isConfigured() }.getOrDefault(false)
             // The gateway may be down while the scheduler is fine: a failure clears only that
             // window's report, and says nothing louder than the log. The three reads go together.
-            val reports = if (configured) {
+            val reads = if (configured) {
                 UsagePeriod.entries.map { period ->
                     async {
-                        runCatching { scheduler.consumption(days = period.days) }
+                        period to runCatching { scheduler.consumption(days = period.days) }
                             .onFailure { Logger.w(it, tag = "Usage") { "Could not read the spend over ${period.days} days" } }
-                            .getOrNull()
-                            ?.let { period to it }
                     }
-                }.awaitAll().filterNotNull().toMap()
+                }.awaitAll()
             } else {
-                emptyMap()
+                emptyList()
             }
-            _state.update { it.copy(loading = false, schedulerConfigured = configured, consumptions = reports) }
+            val reports = reads.mapNotNull { (period, read) -> read.getOrNull()?.let { period to it } }.toMap()
+            val failure = reads.firstNotNullOfOrNull { (_, read) -> read.exceptionOrNull() }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    schedulerConfigured = configured,
+                    consumptions = reports,
+                    spendFailure = failure?.let { cause -> cause.message ?: cause::class.simpleName },
+                )
+            }
         }
     }
 
