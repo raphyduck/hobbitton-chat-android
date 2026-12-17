@@ -1,6 +1,5 @@
 package com.garfiec.librechat.core.network.engine.auth
 
-import com.garfiec.librechat.core.common.result.ApiException
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.forms.submitForm
@@ -115,32 +114,17 @@ class EngineTokenClient(
         endpoints: EngineOAuthEndpoints,
         refreshToken: String,
     ): EngineTokenResponse {
-        val response = try {
-            client.submitForm(
-                url = endpoints.tokenEndpoint,
-                formParameters = Parameters.build {
-                    append("grant_type", "refresh_token")
-                    append("refresh_token", refreshToken)
-                    append("client_id", clientId)
-                },
-            )
-        } catch (raised: ApiException) {
-            // A client that validates responses raises a failing status here rather than below.
-            // None does in production since the portal got its bare client (M1, 26/09/2026), but
-            // the arm is kept so wiring one back in cannot turn a refusal into a transient error.
-            // A 5xx is deliberately left alone: an overloaded portal is not a revoked token.
-            if (raised.statusCode in REFUSAL_STATUSES) {
-                throw EngineGrantRefused(
-                    error = oauthError(raised.body) ?: "http ${raised.statusCode}",
-                    cause = raised,
-                )
-            }
-            throw raised
-        }
-        // And when it does not validate — the portal's own client, since M1 — the same status has
-        // to be read off the response itself. Left to fall through, a `{"error":"invalid_grant"}`
-        // body would surface as a deserialization failure: a definitive refusal wearing the costume
-        // of a transient one.
+        val response = client.submitForm(
+            url = endpoints.tokenEndpoint,
+            formParameters = Parameters.build {
+                append("grant_type", "refresh_token")
+                append("refresh_token", refreshToken)
+                append("client_id", clientId)
+            },
+        )
+        // The status is read off the response itself: a `{"error":"invalid_grant"}` body left to
+        // fall through would surface as a deserialization failure, a definitive refusal wearing the
+        // costume of a transient one.
         throwIfRefused(response)
         return response.body()
     }

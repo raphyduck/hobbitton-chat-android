@@ -1,5 +1,6 @@
 package com.garfiec.librechat
 
+import com.garfiec.librechat.core.common.di.KoinQualifiers
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.DeviceSession
 import com.garfiec.librechat.core.data.engine.PlatformDefaults
@@ -33,7 +34,7 @@ val platformModule = module {
     viewModel { EngineVoiceViewModel(rooms = getOrNull(), link = getOrNull()) }
     // The local relay (09/12/2026): one instance, shared by the screen, the demand's buttons and the service.
     single { RelaisRefusal(get(), get()) }
-    single { AndroidLocalRelay(androidContext(), get(), get()) }
+    single { AndroidLocalRelay(androidContext(), get(), get(), get(KoinQualifiers.Default)) }
     // The service reads the relay and the refusal through Koin (inject), the same instances.
     single<LocalRelay> { get<AndroidLocalRelay>() }
     viewModel {

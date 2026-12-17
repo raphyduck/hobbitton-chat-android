@@ -95,7 +95,8 @@ Since 12/10/2026 chats and tasks are one conversation, as on Claude.ai.
   shown here, and a floor so a first launch marks nothing; cleared at sign-out), merged with the
   scheduler's own read marks (`SchedulerApi.serverReads`, its `conversations_lues` tool, 22/10/2026:
   a conversation whose question the unread mission withdrew because a reply made it moot; the
-  later mark wins, `ReadSnapshot.withServerReads`) and, for a run, from
+  later mark wins: the device keeps them beside its own through `ConversationReads.keepServerReads`,
+  13/12/2026) and, for a run, from
   the scheduler's `runs()` (`runHasNews`: news, failed or stopped short). A run the scheduler played
   INSIDE a conversation (a reminder set from it, a relance's decision; `SchedulerRun.inConversation`,
   the scheduler's `conversation`, 26/10/2026) is not that conversation's kind: the session keeps its

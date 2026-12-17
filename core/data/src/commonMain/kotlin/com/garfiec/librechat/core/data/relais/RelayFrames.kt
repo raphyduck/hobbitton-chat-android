@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import kotlin.experimental.and
 
 private val relayJson = Json { ignoreUnknownKeys = true }
 
@@ -28,10 +27,10 @@ fun encodeData(stream: Int, payload: ByteArray): ByteArray {
 /** The flow id and payload of a binary frame, or null when the frame is shorter than its header. */
 fun decodeData(frame: ByteArray): Pair<Int, ByteArray>? {
     if (frame.size < RelayProtocol.FLOW_HEADER_BYTES) return null
-    val stream = ((frame[0] and 0xFF.toByte()).toInt() shl 24) or
-        ((frame[1] and 0xFF.toByte()).toInt() shl 16) or
-        ((frame[2] and 0xFF.toByte()).toInt() shl 8) or
-        (frame[3] and 0xFF.toByte()).toInt()
+    val stream = ((frame[0].toInt() and 0xFF) shl 24) or
+        ((frame[1].toInt() and 0xFF) shl 16) or
+        ((frame[2].toInt() and 0xFF) shl 8) or
+        (frame[3].toInt() and 0xFF)
     return stream to frame.copyOfRange(RelayProtocol.FLOW_HEADER_BYTES, frame.size)
 }
 
