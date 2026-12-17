@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.MainActivity
+import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDemand
@@ -19,7 +20,6 @@ import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -156,7 +156,7 @@ class RelaisRefusal(
     private val settings: EngineSettingsStore,
     private val portal: PortalSession,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
 
     fun send(id: String) {
         scope.launch {

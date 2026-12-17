@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import co.touchlab.kermit.Logger
+import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.RelayDeadline
@@ -30,7 +31,6 @@ import com.garfiec.librechat.core.data.relais.string
 import com.garfiec.librechat.core.data.relais.wifiChanged
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -62,7 +62,7 @@ class RelaisService : Service() {
     private val settings: EngineSettingsStore by inject()
     private val relay: AndroidLocalRelay by inject()
     private val commands by lazy { RelaisCommands(applicationContext) }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(RelayProtocol.HEARTBEAT_S, TimeUnit.SECONDS)

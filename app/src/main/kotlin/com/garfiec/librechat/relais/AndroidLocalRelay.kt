@@ -14,6 +14,7 @@ import com.garfiec.librechat.shared.engine.relais.LocalRelay
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import com.garfiec.librechat.shared.engine.relais.PendingDemand
 import com.garfiec.librechat.shared.engine.relais.PendingDemands
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -37,9 +38,10 @@ class AndroidLocalRelay(
     private val context: Context,
     private val settings: SettingsDataStore,
     private val refusal: RelaisRefusal,
+    dispatcher: CoroutineDispatcher,
 ) : LocalRelay {
 
-    private val scope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val _state = MutableStateFlow<LocalRelayState>(LocalRelayState.Closed)
     override val state: StateFlow<LocalRelayState> = _state.asStateFlow()
     private val demands = PendingDemands(scope)

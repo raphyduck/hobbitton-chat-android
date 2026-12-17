@@ -14,6 +14,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
+import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ScanThrottle
 import com.garfiec.librechat.core.data.relais.channelOf
@@ -21,7 +22,6 @@ import com.garfiec.librechat.core.data.relais.isLanAddress
 import com.garfiec.librechat.core.data.relais.isReadableWifi
 import com.garfiec.librechat.core.data.relais.securityOf
 import com.garfiec.librechat.core.data.relais.subnet24
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -69,7 +69,7 @@ class RelaisCommands(private val context: Context) {
      * SSID and BSSID are null when Android hides them (no location permission).
      */
     @Suppress("DEPRECATION")
-    suspend fun wifiBlock(): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun wifiBlock(): JsonObject = withContext(AppThreads.io) {
         // Pas de Wi-Fi : le bloc part quand même, vide (A2). Le `hello` ne doit jamais lever.
         // Sans permission de localisation, Android masque le SSID : il est alors null (pas d'exception ici).
         val network = wifiNetwork() ?: return@withContext emptyWifiBlock()
@@ -113,7 +113,7 @@ class RelaisCommands(private val context: Context) {
      */
     @Suppress("DEPRECATION")
     @SuppressLint("MissingPermission") // requireWifiPermissions() vérifie la localisation et NEARBY_WIFI_DEVICES juste avant
-    suspend fun wifiScan(): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun wifiScan(): JsonObject = withContext(AppThreads.io) {
         if (!throttle.tryAcquire()) throw IllegalStateException("scan limité : réessayer dans deux minutes")
         requireWifiPermissions()
         val manager = wifiManager()
@@ -142,7 +142,7 @@ class RelaisCommands(private val context: Context) {
      * on the LAN, else the command fails. ICMP is `/system/bin/ping` on the default route; when it is
      * absent or gives no usable reply, a TCP connect to port 80 per attempt stands in (-1 for a failure).
      */
-    suspend fun ping(hote: String, nombre: Int): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun ping(hote: String, nombre: Int): JsonObject = withContext(AppThreads.io) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
         val count = nombre.coerceIn(1, MAX_PINGS)
         val address = lanAddress(network, hote)
@@ -164,7 +164,7 @@ class RelaisCommands(private val context: Context) {
      * [MDNS_TYPES], one resolve at a time, all bounded by the same duration). Each source is optional:
      * a failure only drops its own answers.
      */
-    suspend fun decouvrir(dureeSec: Int): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun decouvrir(dureeSec: Int): JsonObject = withContext(AppThreads.io) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
         // L'IPv4 du téléphone sur ce réseau, lue comme wifiBlock (B10) : pas la première interface venue.
         val monAdresse = ipv4Of(network) ?: throw IllegalStateException("pas d'adresse IPv4 sur le Wi-Fi")
@@ -173,14 +173,14 @@ class RelaisCommands(private val context: Context) {
         val deadline = System.currentTimeMillis() + duree * SECOND_MS
         withTimeoutOrNull(duree * SECOND_MS) {
             coroutineScope {
-                launch(Dispatchers.IO) { runCatching { readArp(found) }.onFailure { Logger.w { "Relay: ARP non lu" } } }
-                launch(Dispatchers.IO) {
+                launch(AppThreads.io) { runCatching { readArp(found) }.onFailure { Logger.w { "Relay: ARP non lu" } } }
+                launch(AppThreads.io) {
                     runCatching { ssdp(network, found, deadline) }.onFailure { Logger.w { "Relay: SSDP non lu" } }
                 }
-                launch(Dispatchers.IO) {
+                launch(AppThreads.io) {
                     runCatching { sweep(network, monAdresse, found) }.onFailure { Logger.w { "Relay: balayage interrompu" } }
                 }
-                launch(Dispatchers.IO) {
+                launch(AppThreads.io) {
                     runCatching { mdns(found, duree * SECOND_MS) }.onFailure { Logger.w { "Relay: mDNS non lu" } }
                 }
             }
@@ -193,7 +193,7 @@ class RelaisCommands(private val context: Context) {
      * second, 5-30 s. The round trip is a TCP connect to the gateway on port 80, or 53 when 80 does not
      * answer; `perdu` is true when neither answers. `t` is epoch seconds.
      */
-    suspend fun debit(dureeSec: Int): JsonObject = withContext(Dispatchers.IO) {
+    suspend fun debit(dureeSec: Int): JsonObject = withContext(AppThreads.io) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
         val duree = dureeSec.coerceIn(MIN_DEBIT_S, MAX_DEBIT_S)
         val samples = mutableListOf<JsonObject>()
@@ -241,7 +241,7 @@ class RelaisCommands(private val context: Context) {
         } catch (ignored: IOException) {
             return@coroutineScope null
         }
-        val reading = async(Dispatchers.IO) {
+        val reading = async(AppThreads.io) {
             runCatching { process.inputStream.bufferedReader().use { it.readText() } }.getOrNull()
         }
         val text = withTimeoutOrNull(PING_TIMEOUT_MS) { reading.await() }
@@ -407,7 +407,7 @@ class RelaisCommands(private val context: Context) {
         for (candidate in subnet24(monAdresse)) {
             val address = InetAddress.getByAddress(candidate)
             for (port in RelayProtocol.DISCOVERY_PORTS) {
-                launch(Dispatchers.IO) {
+                launch(AppThreads.io) {
                     gate.withPermit {
                         if (probe(network, address, port, SWEEP_PROBE_MS).open) {
                             found.update(address.hostAddress.orEmpty()) { services += "tcp/$port" }
