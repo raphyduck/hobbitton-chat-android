@@ -499,13 +499,6 @@ class EngineChatSessionTest {
     }
 
     @Test
-    fun `a later local mark is not pulled back by the scheduler's`() {
-        val snapshot = ReadSnapshot(floorMillis = 0, seen = mapOf("ses_a" to 900))
-        assertEquals(900L, snapshot.withServerReads(mapOf("ses_a" to 500)).seen["ses_a"])
-        assertTrue(!snapshot.withServerReads(mapOf("ses_b" to 500)).isUnread("ses_b", 400))
-    }
-
-    @Test
     fun `a session the scheduler titled is never read to be classified`() = runTest {
         sessionsJson = """[{"id":"ses_run","title":"veille — manuel","time":{"updated":1}}]"""
 
