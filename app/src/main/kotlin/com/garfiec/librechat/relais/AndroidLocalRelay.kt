@@ -45,6 +45,7 @@ class AndroidLocalRelay(
     private val _state = MutableStateFlow<LocalRelayState>(LocalRelayState.Closed)
     override val state: StateFlow<LocalRelayState> = _state.asStateFlow()
     private val demands = PendingDemands(scope)
+    private val controlDemands = PendingDemands(scope)
     override val pending: StateFlow<PendingDemand?> = demands.pending
 
     private val _screenRequest = MutableStateFlow(false)
@@ -52,6 +53,14 @@ class AndroidLocalRelay(
 
     private var deadlineMs: Long = 0L
     private var timer: Job? = null
+
+    /**
+     * Whether the screen control is granted (protocol 2): a control demand the person accepted, and
+     * its échéance. It is never set by a network demand alone (contrat, « hello »). Reset by [close].
+     */
+    @Volatile
+    var controlGranted: Boolean = false
+        private set
 
     /**
      * The one door for a demand's answer (notification or screen): [allow] opens the relay for
@@ -70,17 +79,34 @@ class AndroidLocalRelay(
         open(minutes, demandId)
     }
 
+    /**
+     * The person's answer to a screen-control demand (protocol 2): [allow] opens the control for
+     * [minutes] (clamped to 1..30) through the relay, [demandId] carried in the service's hello.
+     * Refusing sends nothing to the scheduler's relay and never opens.
+     */
+    fun answerControl(demandId: String?, minutes: Int, allow: Boolean) {
+        controlDemands.take(demandId)
+        NotificationManagerCompat.from(context).cancel(RelaisDemandes.CONTROL_NOTIFICATION_ID)
+        if (!allow) {
+            if (demandId != null) RelaisDemandes.sendRefusal(refusal, demandId)
+            return
+        }
+        open(minutes.coerceIn(RelayProtocol.CONTROL_MIN_MINUTES, RelayProtocol.CONTROL_MAX_MINUTES), demandId, controle = true)
+    }
+
     /** Opens the relay for [minutes]. A second call while open is a no-op. */
-    private fun open(minutes: Int, demandId: String?) {
+    private fun open(minutes: Int, demandId: String?, controle: Boolean = false) {
         if (_state.value is LocalRelayState.Open) return
-        val granted = minutes.coerceIn(1, RelayProtocol.MAX_MINUTES)
+        val cap = if (controle) RelayProtocol.CONTROL_MAX_MINUTES else RelayProtocol.MAX_MINUTES
+        val granted = minutes.coerceIn(1, cap)
+        controlGranted = controle
         deadlineMs = System.currentTimeMillis() + granted * MINUTE_MS
         // Posé à l'instant, pas dans le launch : un second appel tout de suite passe la garde.
         _state.value = LocalRelayState.Open(granted, trusted = false)
         scope.launch {
             _state.value = LocalRelayState.Open(granted, trusted = isTrustedNow())
             // Un service qui ne démarre pas ferme le relais : rien ne reste « ouvert » sans socket (point 6).
-            runCatching { startService(demandId) }.onFailure {
+            runCatching { startService(demandId, controle) }.onFailure {
                 close("service non démarré")
                 Logger.w { "Relay: the service could not start (${it::class.simpleName})" }
                 return@launch
@@ -96,6 +122,7 @@ class AndroidLocalRelay(
     override fun close(reason: String) {
         timer?.cancel()
         timer = null
+        controlGranted = false
         if (_state.value == LocalRelayState.Closed) return
         _state.value = LocalRelayState.Closed
         runCatching { context.stopService(Intent(context, RelaisService::class.java)) }
@@ -123,6 +150,14 @@ class AndroidLocalRelay(
         demands.offer(demand, expiresAtMs, System.currentTimeMillis())
     }
 
+    /** A control demand from the push, held until the person answers or its échéance passes. */
+    fun offerControl(demand: PendingDemand, expiresAtMs: Long) {
+        controlDemands.offer(demand, expiresAtMs, System.currentTimeMillis())
+    }
+
+    /** The control demand waiting for an answer, or null (its own queue, apart from the network one). */
+    val controlPending: StateFlow<PendingDemand?> get() = controlDemands.pending
+
     override fun requestScreen() {
         _screenRequest.value = true
     }
@@ -147,10 +182,11 @@ class AndroidLocalRelay(
     }
 
     /** Starts the service with the demand it answers and the échéance, so its `hello` asks the right one. */
-    private fun startService(demandId: String?) {
+    private fun startService(demandId: String?, controle: Boolean) {
         val intent = Intent(context, RelaisService::class.java)
             .putExtra(RelaisService.EXTRA_DEMAND, demandId)
             .putExtra(RelaisService.EXTRA_DEADLINE_MS, deadlineMs)
+            .putExtra(RelaisService.EXTRA_CONTROLE, controle)
         ContextCompat.startForegroundService(context, intent)
     }
 

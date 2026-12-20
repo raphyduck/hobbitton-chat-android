@@ -27,6 +27,7 @@ import com.garfiec.librechat.core.data.engine.isFreshDemand
 import com.garfiec.librechat.core.data.engine.parsePushLine
 import com.garfiec.librechat.core.data.engine.shouldNotifyPush
 import com.garfiec.librechat.core.data.portal.PortalSession
+import com.garfiec.librechat.core.data.relais.parseControlDemand
 import com.garfiec.librechat.core.data.relais.parseRelayDemand
 import com.garfiec.librechat.core.data.scheduler.SchedulerRepository
 import com.garfiec.librechat.core.model.scheduler.PushChannel
@@ -161,6 +162,16 @@ class PushService : Service() {
                             val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L // la date est connue ici
                             parseRelayDemand(message.text, message.click)?.let {
                                 RelaisDemandes.onDemand(applicationContext, relay, it, expiresAtMs, scope)
+                            }
+                        }
+                        continue
+                    }
+                    // Un contrôle du téléphone (protocole 2) : jamais ouvert seul, il attend la réponse de la personne.
+                    if (message.kind == PushKind.TELEPHONE_CONTROLE) {
+                        if (isFreshDemand(message.time, System.currentTimeMillis())) {
+                            val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L
+                            parseControlDemand(message.text, message.click)?.let {
+                                RelaisDemandes.onControlDemand(applicationContext, relay, it, expiresAtMs)
                             }
                         }
                         continue

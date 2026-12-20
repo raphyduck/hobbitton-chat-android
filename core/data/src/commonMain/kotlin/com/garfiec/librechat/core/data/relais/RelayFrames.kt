@@ -154,3 +154,12 @@ fun JsonObject.string(key: String): String? =
 /** The integer value of [key], or null when absent, a string, or not a number. */
 fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
+
+/** `{"t":"fermer","raison"}`, sent by the phone when the person stops the relay (protocol 2: `arret_titulaire`). */
+fun fermerFrame(raison: String): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "fermer")
+        put("raison", raison)
+    },
+)

@@ -25,4 +25,6 @@
     <string name="voice_ongoing">Eva vous écoute</string>
     <string name="voice_ongoing_hint">Le mode vocal est en cours. Touchez pour y revenir.</string>
     <string name="voice_hang_up">Raccrocher</string>
+    <string name="controle_service_label">Contrôle du téléphone</string>
+    <string name="controle_service_description">Permet à Eva d’agir sur l’écran seulement pendant un contrôle que vous accordez depuis une notification. Il ne lit que la classe de la fenêtre ouverte ; il ne garde aucun texte.</string>
 </resources>
