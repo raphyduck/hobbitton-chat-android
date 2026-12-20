@@ -33,6 +33,13 @@ import kotlin.random.Random
 @Serializable data class EngineChat(
     val sessionId: String? = null,
     val title: String = "",
+    /**
+     * True only when the conversation was chosen in the drawer or on the Conversations page
+     * (20/12/2026, Raphaël's rule): that entry asks for the keyboard. Launch, a notification, a
+     * share, a mission's link and a new chat leave it false. Saved with the back stack; the default
+     * keeps a stack saved by 2026.12.12 readable.
+     */
+    val focusComposer: Boolean = false,
 ) : TasksRoute {
     /**
      * This push of the conversation, out of `equals` (28/10/2026, Raphaël: « ça recommence », a
@@ -96,6 +103,7 @@ fun EntryProviderScope<NavKey>.engineChatEntries(
             onOpenDrawer = onOpenDrawer,
             onChatStart = onChatStart,
             onNewChat = onNewChat.takeIf { key.sessionId != null },
+            focusComposerOnEntry = key.focusComposer,
         )
     }
 }

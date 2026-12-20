@@ -122,6 +122,13 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
+ * Whether the composer asks for the keyboard on this composition (20/12/2026): only for an entry
+ * chosen from the drawer or the Conversations page, once per entry, never while hands-free is on.
+ */
+internal fun composerAutoFocus(fromList: Boolean, alreadyFocused: Boolean, handsFree: Boolean): Boolean =
+    fromList && !alreadyFocused && !handsFree
+
+/**
  * One engine session, as a conversation: any session since D-082 (12/10/2026), a chat, a task of
  * an earlier version, a scheduled mission's run. The transcript is replayed on open and the reply
  * streams in token by token; the box at the bottom talks back to the same session.
@@ -141,6 +148,8 @@ fun MissionChatScreen(
     onChatStart: (sessionId: String, title: String) -> Unit = { _, _ -> },
     /** Non-null on a chat already under way: the bar offers a fresh one. */
     onNewChat: (() -> Unit)? = null,
+    /** True when the entry came from the drawer or the Conversations page: the keyboard may come up. */
+    focusComposerOnEntry: Boolean = false,
     viewModel: MissionChatViewModel = koinViewModel { parametersOf(MissionChatArgs(sessionId)) },
 ) {
     // Collected whatever the entry's lifecycle says (26/10/2026, Raphaël's recording and the
@@ -177,8 +186,10 @@ fun MissionChatScreen(
     // La PREMIÈRE reprise est sautée : elle suit l'ouverture, que le ViewModel a déjà servie. Sans
     // ce garde-fou chaque ouverture d'écran paierait deux fois le transcript pour le même résultat.
     var dejaRepris by rememberSaveable { mutableStateOf(false) }
-    // The keyboard comes up on the composer once per entry on the stack: a rotation, a question and
-    // its answer, or going back to an open conversation do not bring it up again.
+    // The keyboard comes up on the composer only when the conversation was chosen in the drawer or on
+    // the Conversations page (composerAutoFocus), and once per entry: a rotation, a question and its
+    // answer, or going back to an open conversation do not bring it up again. Launch, a notification,
+    // a share and a new chat leave it down.
     var composerFocused by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onVisible()
@@ -342,7 +353,7 @@ fun MissionChatScreen(
                     onSpeechEnd = viewModel::spoken,
                     onHandsFreeOff = { viewModel.setHandsFree(false) },
                     onRecheckPause = viewModel::loadPause,
-                    autoFocus = !composerFocused && !state.handsFree,
+                    autoFocus = composerAutoFocus(focusComposerOnEntry, composerFocused, state.handsFree),
                     onFocus = { composerFocused = true },
                 )
             }
