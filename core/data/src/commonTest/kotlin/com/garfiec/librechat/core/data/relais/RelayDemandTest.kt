@@ -71,6 +71,21 @@ class RelayDemandTest {
     }
 
     @Test
+    fun `a network demand with a duration of zero is refused`() {
+        assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/d-1?duree_min=0&demandeur=conversation"))
+    }
+
+    @Test
+    fun `a control link is not a network demand`() {
+        assertNull(
+            parseRelayDemand(
+                text,
+                "at.hobbitton.chat://telephone-controle/c-1?duree_min=5&demandeur=conversation",
+            ),
+        )
+    }
+
+    @Test
     fun `a link with an empty or multi-segment id is refused`() {
         assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/?duree_min=30&demandeur=mission"))
         assertNull(parseRelayDemand(text, "at.hobbitton.chat://relais-lan/a/b?duree_min=30&demandeur=mission"))
