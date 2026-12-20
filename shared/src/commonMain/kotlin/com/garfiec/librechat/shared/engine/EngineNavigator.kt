@@ -1,5 +1,8 @@
 package com.garfiec.librechat.shared.engine
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
@@ -68,7 +71,7 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
      * keyboard up. The screen takes it when the composer has the focus ([composerFocusTaken]).
      * Kept here, not in the screen, so it outlives an entry that sits under a mission.
      */
-    var composerFocusRequested: Boolean = false
+    var composerFocusRequested: Boolean by mutableStateOf(false)
         private set
 
     /** The screen took the request: it is spent. */

@@ -10,7 +10,12 @@ import com.garfiec.librechat.shared.engine.EngineAppSettings
 import com.garfiec.librechat.shared.engine.EngineConversations
 import com.garfiec.librechat.shared.engine.EngineInstructions
 import com.garfiec.librechat.shared.engine.EngineNavigator
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -200,5 +205,29 @@ class EngineNavigatorTest {
         subject.openChat("ses_1", "Bonjour", focusComposer = true)
         subject.openChat("ses_2", "Autre")
         assertEquals(false, subject.composerFocusRequested)
+    }
+
+    @Test
+    fun `the keyboard request is an observed state, read by the content that shows it`() {
+        val subject = navigator(EngineChat("ses_1", "Bonjour"))
+        val reads = mutableListOf<Any>()
+
+        Snapshot.takeMutableSnapshot(readObserver = { reads += it }).run {
+            enter { subject.composerFocusRequested }
+            dispose()
+        }
+        assertTrue("reading the request must be observed", reads.isNotEmpty())
+    }
+
+    @Test
+    fun `re-picking the open conversation with the keyboard flag changes the observed request`() = runBlocking {
+        val subject = navigator(EngineChat("ses_1", "Bonjour"))
+        val seen = snapshotFlow { subject.composerFocusRequested }
+        val first = seen.first()
+        assertEquals(false, first)
+
+        // Same root, same session: the stack does not change, only the one-shot request.
+        subject.openChat("ses_1", "Bonjour", focusComposer = true)
+        assertEquals(true, subject.composerFocusRequested)
     }
 }
