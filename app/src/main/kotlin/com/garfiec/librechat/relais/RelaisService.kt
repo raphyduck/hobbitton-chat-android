@@ -97,6 +97,9 @@ class RelaisService : Service() {
     /** Whether this session carries the screen control (protocol 2): asked at open, granted by the person. */
     private var controle = false
 
+    /** Le serveur n'a pas accordé le contrôle demandé (portée reseau) : affiché dans la notification, sans bouton à part. */
+    private var controleRefuse = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -113,6 +116,15 @@ class RelaisService : Service() {
                 if (relay.controlGranted) sendFermer("arret_titulaire")
                 relay.close("arrêté par la personne")
                 stopSelf()
+            }
+            // Contrôle accordé alors que le relais tourne déjà (réseau) : le nouveau hello porte la portée « controle ».
+            RelaisDemandes.ACTION_CONTROL -> {
+                demandId = intent.getStringExtra(EXTRA_DEMAND) ?: demandId
+                deadlineMs = intent.getLongExtra(EXTRA_DEADLINE_MS, deadlineMs)
+                controle = true
+                controleRefuse = false
+                updateNotification()
+                if (session != null) socket?.close(RelayProtocol.CLOSE_NORMAL, "remplace") else startSession()
             }
             // Accepter un contrôle du téléphone (notification) : ouvre le contrôle pour la durée choisie.
             RelaisDemandes.ACTION_CONTROL_ALLOW -> {
@@ -239,6 +251,7 @@ class RelaisService : Service() {
 
     private suspend fun connectSocket(): Boolean {
         portee = RelayProtocol.PORTEE_RESEAU
+        controleRefuse = false
         val base = settings.baseUrl.first().trimEnd('/')
         if (base.isEmpty()) {
             Logger.w { "Relay: no agent address, not opening" }
@@ -441,9 +454,10 @@ class RelaisService : Service() {
         val minutes = if (deadlineMs > 0) remainingMinutes(deadlineMs, System.currentTimeMillis()) else 0
         val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
         val text = if (deadlineMs > 0) "Ouvert sur $where, encore $minutes min" else "Ouverture en cours"
-        val title = if (controle) "Contrôle du téléphone" else "Relais réseau local"
+        val title = if (controle || controleRefuse) "Contrôle du téléphone" else "Relais réseau local"
         val accessibiliteCoupee = controle && ControleService.instance == null
         val controlText = when {
+            controleRefuse -> "Contrôle non accordé par le serveur : seul le relais réseau reste ouvert"
             !controle -> text
             accessibiliteCoupee -> "Service d'accessibilité coupé : touche pour l'activer, Arrêter reprend la main"
             else -> "Eva a la main sur ton écran, encore $minutes min : Arrêter reprend la main"
@@ -463,17 +477,9 @@ class RelaisService : Service() {
 
     /** Posts the « contrôle non accordé » notice when the server granted only the network scope. */
     private fun notifyControleRefuse() {
-        getSystemService(NotificationManager::class.java)?.notify(
-            NOTIFICATION_ID,
-            NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("Contrôle du téléphone")
-                .setContentText("Contrôle non accordé par le serveur : seul le relais réseau reste ouvert")
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .build(),
-        )
+        controleRefuse = true
         controle = false
+        updateNotification()
     }
 
     companion object {

@@ -80,20 +80,24 @@ object ControleCommands {
     private fun ecranVerrouille(context: Context): Boolean =
         context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private suspend fun capture(service: ControleService, args: JsonObject): JsonElement {
         if (!limiteur.tryCapture()) refuser("capture_trop_rapide")
         val coteMax = ControlRules.entier(args, "cote_max", 1280, 320, 1920)
         val qualiteDepart = ControlRules.entier(args, "qualite", 70, 30, 95)
         val bitmap = takeScreenshotBitmap(service)
-        val image = encoder(bitmap, coteMax, qualiteDepart) ?: refuser("capture_trop_lourde")
-        captureRef = Reference(bitmap.width, bitmap.height, ControleService.currentWindowClass)
+        val largeurEcran = bitmap.width
+        val hauteurEcran = bitmap.height
+        val image = encoder(bitmap, coteMax, qualiteDepart) ?: throw ControleError("capture impossible")
         bitmap.recycle()
+        captureRef = Reference(largeurEcran, hauteurEcran, ControleService.currentWindowClass)
         return buildJsonObject {
             put("mime", "image/jpeg")
             put("largeur", image.w)
             put("hauteur", image.h)
-            put("largeur_ecran", bitmap.width)
-            put("hauteur_ecran", bitmap.height)
+            put("largeur_ecran", largeurEcran)
+            put("hauteur_ecran", hauteurEcran)
+            put("rotation", rotationEcran(service))
             put("donnees_b64", image.b64)
         }
     }
@@ -116,7 +120,7 @@ object ControleCommands {
                 qualite -= 10
             } else {
                 cote = (cote * 0.75).toInt()
-                qualite = qualiteDepart
+                qualite = QUALITE_MIN
             }
         }
         return null
@@ -140,7 +144,9 @@ object ControleCommands {
                         if (hw == null) {
                             cont.resumeWith(Result.failure(ControleError("capture_echec (code 0)")))
                         } else {
-                            cont.resumeWith(Result.success(hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)))
+                            val copie = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            hw.recycle()
+                            cont.resumeWith(Result.success(copie))
                         }
                     }
 
@@ -179,6 +185,7 @@ object ControleCommands {
         }
         return buildJsonObject {
             put("paquet", root.packageName?.toString().orEmpty())
+            ControleService.currentWindowClass?.let { put("activite", it) }
             put("noeuds", liste)
         }
     }
@@ -496,6 +503,19 @@ object ControleReglages {
         (v as? JsonPrimitive)?.booleanOrNull ?: refuser("argument_mal_forme:$nom")
 }
 
+/** La rotation de l'affichage par défaut, en degrés : 0, 90, 180 ou 270 (contrat, « rotation »). */
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+private fun rotationEcran(service: ControleService): Int {
+    val affichage = service.getSystemService(android.hardware.display.DisplayManager::class.java)
+        ?.getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return 0
+    return when (affichage.rotation) {
+        android.view.Surface.ROTATION_90 -> 90
+        android.view.Surface.ROTATION_180 -> 180
+        android.view.Surface.ROTATION_270 -> 270
+        else -> 0
+    }
+}
+
 /** A boolean argument, or null when absent. Anything but `true` or `false` refuses the command. */
 private fun JsonObject.booleen(cle: String): Boolean? {
     val element = this[cle] ?: return null
@@ -509,4 +529,4 @@ private fun JsonObject.int(cle: String): Int? = (this[cle] as? JsonPrimitive)?.i
 class ControleError(val code: String, cause: Throwable? = null) : RuntimeException(code, cause)
 
 /** Refuse la commande avec son code normalisé (contrat, « Erreurs normalisées »). */
-private fun refuser(code: String): Nothing = refuser(code)
+private fun refuser(code: String): Nothing = throw ControleError(code)

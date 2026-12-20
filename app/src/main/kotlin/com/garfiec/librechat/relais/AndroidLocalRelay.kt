@@ -96,7 +96,7 @@ class AndroidLocalRelay(
             deadlineMs = System.currentTimeMillis() + granted * MINUTE_MS
             timer?.cancel()
             startTimer()
-            startService(demandId, controle = true)
+            startService(demandId, controle = true, action = RelaisDemandes.ACTION_CONTROL)
         } else {
             open(granted, demandId, controle = true)
         }
@@ -182,8 +182,9 @@ class AndroidLocalRelay(
     }
 
     /** Starts the service with the demand it answers and the échéance, so its `hello` asks the right one. */
-    private fun startService(demandId: String?, controle: Boolean) {
+    private fun startService(demandId: String?, controle: Boolean, action: String? = null) {
         val intent = Intent(context, RelaisService::class.java)
+            .setAction(action)
             .putExtra(RelaisService.EXTRA_DEMAND, demandId)
             .putExtra(RelaisService.EXTRA_DEADLINE_MS, deadlineMs)
             .putExtra(RelaisService.EXTRA_CONTROLE, controle)
