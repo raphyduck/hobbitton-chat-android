@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.garfiec.librechat.core.ui.theme.LibreChatTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,11 +16,35 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The composer takes the keyboard when a conversation opens, and only when asked to. */
+/**
+ * The composer takes the keyboard only when a conversation is chosen in the drawer or on the
+ * Conversations page (20/12/2026), once per entry and never with hands-free on: launch, a
+ * notification, a share and a new chat leave it down. [composerAutoFocus] holds that rule.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "fr-rFR-w411dp-h891dp-port-420dpi")
 class ComposerFocusTest {
+
+    @Test
+    fun autoFocusOnlyForAPickFromTheListNotTakenYet() {
+        assertEquals(true, composerAutoFocus(fromList = true, alreadyFocused = false, handsFree = false))
+    }
+
+    @Test
+    fun noAutoFocusForLaunchNotificationShareOrNewChat() {
+        assertEquals(false, composerAutoFocus(fromList = false, alreadyFocused = false, handsFree = false))
+    }
+
+    @Test
+    fun noAutoFocusOnceTakenForTheEntry() {
+        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = true, handsFree = false))
+    }
+
+    @Test
+    fun noAutoFocusWithHandsFree() {
+        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = false, handsFree = true))
+    }
 
     @get:Rule
     val rule = createComposeRule()

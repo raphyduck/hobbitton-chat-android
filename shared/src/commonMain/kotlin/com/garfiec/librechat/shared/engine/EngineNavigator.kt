@@ -84,8 +84,12 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
     /** A blank chat as the root. A no-op when one is already all there is. */
     fun newChat() = openAsRoot(EngineChat())
 
-    /** A conversation from the drawer or a notification, as the root: any session (D-082). */
-    fun openChat(sessionId: String, title: String) = openAsRoot(EngineChat(sessionId = sessionId, title = title))
+    /**
+     * A conversation as the root: any session (D-082). [focusComposer] is set only by the drawer and
+     * the Conversations page (20/12/2026): a notification opens the conversation without the keyboard.
+     */
+    fun openChat(sessionId: String, title: String, focusComposer: Boolean = false) =
+        openAsRoot(EngineChat(sessionId = sessionId, title = title, focusComposer = focusComposer))
 
     /**
      * A new chat just came into existence on the engine: the blank entry that created it is
@@ -142,9 +146,21 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
         while (backStack.lastOrNull() != route) backStack.removeLastOrNull()
     }
 
+    /**
+     * The same place, for the root: two conversations are the same when they name the same session
+     * and title, whatever the keyboard flag, so a notification on the open conversation and a pick in
+     * the drawer change nothing (20/12/2026). Other routes compare as before.
+     */
+    private fun samePlace(current: NavKey?, route: NavKey): Boolean =
+        if (current is EngineChat && route is EngineChat) {
+            current.sessionId == route.sessionId && current.title == route.title
+        } else {
+            current == route
+        }
+
     private fun openAsRoot(route: NavKey) {
         while (backStack.size > 1) backStack.removeLastOrNull()
-        if (backStack.lastOrNull() != route) {
+        if (!samePlace(backStack.lastOrNull(), route)) {
             backStack.removeLastOrNull()
             backStack.add(route)
         }

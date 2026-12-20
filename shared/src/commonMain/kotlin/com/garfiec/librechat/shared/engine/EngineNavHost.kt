@@ -335,7 +335,7 @@ private fun EngineMainLayout(
                     },
                     onOpenChat = { chat ->
                         closeDrawer()
-                        navigator.openChat(chat.sessionId, chat.title)
+                        navigator.openChat(chat.sessionId, chat.title, focusComposer = true)
                     },
                     onOpenConversations = {
                         closeDrawer()
@@ -436,7 +436,7 @@ private fun EngineMainLayout(
                     state = allChats,
                     onBack = if (navigator.conversationsAtFloor) null else ({ navigator.goBack() }),
                     onOpenDrawer = openDrawer,
-                    onOpenChat = { chat -> navigator.openChat(chat.sessionId, chat.title) },
+                    onOpenChat = { chat -> navigator.openChat(chat.sessionId, chat.title, focusComposer = true) },
                     onRefresh = onRefreshAllChats,
                     onLoadOlder = onLoadOlder,
                     onDeleteChat = deleteChat,
