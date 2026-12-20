@@ -34,10 +34,11 @@ import kotlin.random.Random
     val sessionId: String? = null,
     val title: String = "",
     /**
-     * True only when the conversation was chosen in the drawer or on the Conversations page
-     * (20/12/2026, Raphaël's rule): that entry asks for the keyboard. Launch, a notification, a
-     * share, a mission's link and a new chat leave it false. Saved with the back stack; the default
-     * keeps a stack saved by 2026.12.12 readable.
+     * True when the arrival asks for the keyboard (21/12/2026, Raphaël's rule): a conversation
+     * chosen in the drawer or on the Conversations page, a new chat from the drawer or the bar, a
+     * share, a mission's link. Launch and a notification leave it false. Saved with the back stack;
+     * the default keeps a stack saved before this rule readable. Each arrival then asks once: see
+     * [com.garfiec.librechat.feature.tasks.MissionChatScreen]'s composer.
      */
     val focusComposer: Boolean = false,
 ) : TasksRoute {
@@ -90,6 +91,9 @@ fun EntryProviderScope<NavKey>.engineChatEntries(
     onChatStart: (sessionId: String, title: String) -> Unit,
     onNewChat: () -> Unit,
     onBack: () -> Unit,
+    /** The navigator's one-shot keyboard request, read in the entry's content (21/12/2026). */
+    composerFocusRequested: () -> Boolean = { false },
+    onComposerFocusTaken: () -> Unit = {},
 ) {
     // One chat replaces another as the root: a cross-fade, not the slide of a pushed screen.
     entry<EngineChat>(
@@ -104,6 +108,8 @@ fun EntryProviderScope<NavKey>.engineChatEntries(
             onChatStart = onChatStart,
             onNewChat = onNewChat.takeIf { key.sessionId != null },
             focusComposerOnEntry = key.focusComposer,
+            focusRequested = composerFocusRequested(),
+            onFocusAck = onComposerFocusTaken,
         )
     }
 }

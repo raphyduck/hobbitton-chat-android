@@ -87,6 +87,28 @@ class DrawerSearchFocusTest {
         rule.onNodeWithTag("drawer_search").assertIsNotFocused()
     }
 
+    /**
+     * A new chat from the drawer asks for the keyboard too (21/12/2026): the search field gives it
+     * up as the drawer shuts, and the composer takes it once the new chat is up.
+     */
+    @Test
+    fun composerTakesFocusAfterSearchAndNewChat() {
+        rule.setContent {
+            LibreChatTheme(darkTheme = false) {
+                Surface(Modifier.fillMaxSize()) { DrawerAndStandInComposer(onNewChatPicked = true) }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("drawer_search").performClick()
+        rule.onNodeWithTag("drawer_search").performTextInput("Devis")
+        rule.onNodeWithTag("drawer_search").assertIsFocused()
+
+        rule.onNodeWithTag("drawer_new_chat").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("stand_in_composer").assertIsFocused()
+        rule.onNodeWithTag("drawer_search").assertIsNotFocused()
+    }
+
     @Test
     fun searchLosesFocusWhenDrawerShutByGesture() {
         var openState: MutableState<Boolean>? = null
@@ -107,9 +129,9 @@ class DrawerSearchFocusTest {
     }
 }
 
-/** The drawer beside a stand-in for the composer: it asks for focus once, after a pick. */
+/** The drawer beside a stand-in for the composer: it asks for focus once, after a pick (or a new chat). */
 @Composable
-private fun DrawerAndStandInComposer() {
+private fun DrawerAndStandInComposer(onNewChatPicked: Boolean = false) {
     val open = remember { mutableStateOf(true) }
     val picked = remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -124,7 +146,12 @@ private fun DrawerAndStandInComposer() {
                 EngineDrawerContent(
                     state = EngineChatsState(chats = inboxOrder(CHATS)),
                     activeSessionId = null,
-                    onNewChat = {},
+                    onNewChat = {
+                        if (onNewChatPicked) {
+                            open.value = false
+                            picked.value = true
+                        }
+                    },
                     onOpenChat = {
                         open.value = false
                         picked.value = true

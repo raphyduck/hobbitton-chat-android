@@ -17,9 +17,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The composer takes the keyboard only when a conversation is chosen in the drawer or on the
- * Conversations page (20/12/2026), once per entry and never with hands-free on: launch, a
- * notification, a share and a new chat leave it down. [composerAutoFocus] holds that rule.
+ * The composer takes the keyboard for an arrival that asks for it (drawer, Conversations page, new
+ * chat, share, mission's link: 21/12/2026), once per entry, or on a request raised while open; never
+ * with hands-free on. Launch and a notification leave it down. [composerAutoFocus] holds that rule.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -27,23 +27,33 @@ import org.robolectric.annotation.GraphicsMode
 class ComposerFocusTest {
 
     @Test
-    fun autoFocusOnlyForAPickFromTheListNotTakenYet() {
-        assertEquals(true, composerAutoFocus(fromList = true, alreadyFocused = false, handsFree = false))
+    fun autoFocusForAnArrivalThatAsksNotTakenYet() {
+        assertEquals(true, composerAutoFocus(fromList = true, alreadyFocused = false, requested = false, handsFree = false))
     }
 
     @Test
-    fun noAutoFocusForLaunchNotificationShareOrNewChat() {
-        assertEquals(false, composerAutoFocus(fromList = false, alreadyFocused = false, handsFree = false))
+    fun noAutoFocusForLaunchOrNotification() {
+        assertEquals(false, composerAutoFocus(fromList = false, alreadyFocused = false, requested = false, handsFree = false))
     }
 
     @Test
     fun noAutoFocusOnceTakenForTheEntry() {
-        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = true, handsFree = false))
+        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = true, requested = false, handsFree = false))
     }
 
     @Test
     fun noAutoFocusWithHandsFree() {
-        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = false, handsFree = true))
+        assertEquals(false, composerAutoFocus(fromList = true, alreadyFocused = false, requested = false, handsFree = true))
+    }
+
+    @Test
+    fun requestedFocusWorksEvenWhenAlreadyFocusedForTheEntry() {
+        assertEquals(true, composerAutoFocus(fromList = false, alreadyFocused = true, requested = true, handsFree = false))
+    }
+
+    @Test
+    fun requestedFocusIsRefusedWithHandsFree() {
+        assertEquals(false, composerAutoFocus(fromList = false, alreadyFocused = false, requested = true, handsFree = true))
     }
 
     @get:Rule

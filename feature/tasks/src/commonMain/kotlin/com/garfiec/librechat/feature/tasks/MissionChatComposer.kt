@@ -156,8 +156,10 @@ internal fun MissionChatInput(
     // The requester is attached only here: asking for focus from the screen would throw when the
     // question form replaces the composer.
     val focusRequested by rememberUpdatedState(onFocus)
+    // Keyed on the request too: a new request raised while the entry is open (21/12/2026) asks
+    // again. The screen spends it in onFocus, so the flag falls back before the next composition.
     if (autoFocus) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(autoFocus) {
             focus.requestFocus()
             focusRequested()
         }
