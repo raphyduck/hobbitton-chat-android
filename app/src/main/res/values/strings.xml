@@ -27,4 +27,6 @@
     <string name="voice_ongoing">Eva is listening</string>
     <string name="voice_ongoing_hint">Voice mode is on. Tap to come back.</string>
     <string name="voice_hang_up">Hang up</string>
+    <string name="controle_service_label">Contrôle du téléphone</string>
+    <string name="controle_service_description">Lets Eva act on the screen only while you grant it from a notification. It reads only the open window class; it never keeps text.</string>
 </resources>

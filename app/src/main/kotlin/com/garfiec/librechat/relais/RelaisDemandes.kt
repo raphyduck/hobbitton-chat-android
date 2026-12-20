@@ -15,6 +15,7 @@ import com.garfiec.librechat.MainActivity
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
+import com.garfiec.librechat.core.data.relais.ControlDemand
 import com.garfiec.librechat.core.data.relais.RelayDemand
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
@@ -38,7 +39,15 @@ import kotlin.math.max
 object RelaisDemandes {
 
     private const val CHANNEL = "relais_lan_demande"
+    private const val CONTROL_CHANNEL = "telephone_controle_demande"
     internal const val NOTIFICATION_ID = 4120
+
+    /** The screen-control demand's notification (its own id, next to the network demand's 4120). */
+    internal const val CONTROL_NOTIFICATION_ID = 4122
+    const val ACTION_CONTROL_ALLOW = "com.garfiec.librechat.relais.CONTROL_ALLOW"
+    const val ACTION_CONTROL_REFUSE = "com.garfiec.librechat.relais.CONTROL_REFUSE"
+    const val ACTION_CONTROL = "com.garfiec.librechat.relais.CONTROL"
+
     const val ACTION_ALLOW = "com.garfiec.librechat.relais.ALLOW"
     const val ACTION_REFUSE = "com.garfiec.librechat.relais.REFUSE"
 
@@ -109,7 +118,7 @@ object RelaisDemandes {
             .setContentTitle("Relais réseau local")
             .setContentText("Eva demande l'accès à ton réseau local : ${demand.motif}")
             .setStyle(NotificationCompat.BigTextStyle().bigText("Eva demande l'accès à ton réseau local : ${demand.motif}"))
-            .setSubText("${demand.demandeur} · ${demand.minutes} min")
+            .setSubText("${demand.minutes} min")
             .setAutoCancel(true)
             .setContentIntent(openIntent(context))
             .setTimeoutAfter(max(expiresAtMs - System.currentTimeMillis(), 1L))
@@ -131,6 +140,61 @@ object RelaisDemandes {
 
     /** The button's intent goes to [RelaisService] (foreground start), which answers it. Not exported. */
     private fun action(context: Context, name: String, demand: RelayDemand, request: Int): PendingIntent =
+        PendingIntent.getForegroundService(
+            context,
+            request,
+            Intent(context, RelaisService::class.java)
+                .setAction(name)
+                .putExtra(EXTRA_ID, demand.id)
+                .putExtra(EXTRA_MINUTES, demand.minutes),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    /**
+     * A screen-control demand (protocol 2, contrat « Notification »). It is never opened by itself,
+     * not even on a trusted Wi-Fi: the person accepts it from the notification or the screen. It
+     * is held for the Réseau local screen and shown with Accepter and Refuser, on its own channel.
+     */
+    fun onControlDemand(
+        context: Context,
+        demand: ControlDemand,
+        expiresAtMs: Long,
+    ) {
+        if (expiresAtMs <= System.currentTimeMillis()) {
+            Logger.w { "Relay: control demand expired before it was shown" }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Logger.w { "Relay: control demand not shown, notifications refused" }
+            return
+        }
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(CONTROL_CHANNEL, "Contrôle du téléphone", NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
+        val service = if (ControleService.instance == null) " (service d'accessibilité à activer)" else ""
+        val text = "Eva demande à prendre la main sur ton téléphone : ${demand.motif}$service"
+        val notification = NotificationCompat.Builder(context, CONTROL_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setContentTitle("Contrôle du téléphone")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSubText("${demand.minutes} min")
+            .setAutoCancel(true)
+            .setContentIntent(openIntent(context))
+            .setTimeoutAfter(max(expiresAtMs - System.currentTimeMillis(), 1L))
+            .addAction(0, "Accepter", controlAction(context, ACTION_CONTROL_ALLOW, demand, 5))
+            .addAction(0, "Refuser", controlAction(context, ACTION_CONTROL_REFUSE, demand, 6))
+            .build()
+        manager.notify(CONTROL_NOTIFICATION_ID, notification)
+    }
+
+    /** The control buttons' intent goes to [RelaisService] (foreground start). Not exported. */
+    private fun controlAction(context: Context, name: String, demand: ControlDemand, request: Int): PendingIntent =
         PendingIntent.getForegroundService(
             context,
             request,

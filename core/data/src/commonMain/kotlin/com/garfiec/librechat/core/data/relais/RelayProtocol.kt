@@ -6,14 +6,40 @@ package com.garfiec.librechat.core.data.relais
  * contract is a new value of [PROTOCOL_VERSION].
  */
 object RelayProtocol {
-    /** The `protocole` field of `hello`. Any other value is closed with 4400. */
-    const val PROTOCOL_VERSION = 1
+    /**
+     * The `protocole` field of `hello`. Protocol 2 adds the screen control (`controle` capability).
+     * The server accepts 1 and 2; any other value is closed with 4400.
+     */
+    const val PROTOCOL_VERSION = 2
 
     /** The ntfy tag that marks a demand (the push's `Tags`, the type of the message). */
     const val PUSH_TAG = "relais_lan_demande"
 
     /** The prefix of the push's text body, before the motif. */
     const val PUSH_TEXT_PREFIX = "Eva demande l'accès à ton réseau local : "
+
+    /** Capabilities sent in `hello` (protocol 2): the network relay, and the screen control. */
+    const val CAP_RESEAU = "reseau"
+    const val CAP_CONTROLE = "controle"
+
+    /** The scopes (`portee`) a `bienvenue` can grant; `reseau` is the default for protocol 1. */
+    const val PORTEE_RESEAU = "reseau"
+    const val PORTEE_CONTROLE = "controle"
+
+    /** The ntfy tag and text of a screen-control demand (contract `docs/controle-telephone.md`). */
+    const val CONTROL_PUSH_TAG = "telephone_controle_demande"
+    const val CONTROL_PUSH_TEXT_PREFIX = "Eva demande à prendre la main sur ton téléphone : "
+
+    /** The deep link of a control demand: `at.hobbitton.chat://telephone-controle/<id>?duree_min=…&demandeur=…`. */
+    const val CONTROL_DEEP_LINK_HOST = "telephone-controle"
+
+    /** Control durations in minutes: 1 to 30, 10 when a demand names none. */
+    const val CONTROL_MIN_MINUTES = 1
+    const val CONTROL_MAX_MINUTES = 30
+    const val CONTROL_DEFAULT_MINUTES = 10
+
+    /** Largest text frame accepted, in characters (a screenshot in base64 travels in one frame). */
+    const val TEXT_FRAME_MAX_CHARS = 1 shl 20
 
     /** The deep link of a demand: `at.hobbitton.chat://relais-lan/<id>?duree_min=…&demandeur=…`. */
     const val DEEP_LINK_SCHEME = "at.hobbitton.chat"

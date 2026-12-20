@@ -27,6 +27,17 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Android 13+ : le scan Wi-Fi sans localisation (neverForLocation), le SSID reste celui de la localisation. -->
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:ignore="NewApi" />
+    <!-- Le contrôle de l'écran (protocole 2) : réglages système (luminosité, veille, volume), accordés à la main par Raphaël. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
+    <!-- Lister les applis lançables (ouvrir_app, applis) sans QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <!--
         allowBackup="false" covers cloud backup on every Android version; dataExtractionRules
@@ -157,6 +168,23 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Relais réseau local ouvert par une demande d'un agent, le temps convenu" />
+        </service>
+
+        <!--
+            Le service d'accessibilité du contrôle de l'écran (ControleService, protocole 2). Activé à la main
+            par Raphaël dans les réglages d'accessibilité ; sans lui, le contrôle répond service_desactive.
+        -->
+        <service
+            android:name=".relais.ControleService"
+            android:exported="true"
+            android:label="@string/controle_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/controle_service" />
         </service>
 
         <receiver

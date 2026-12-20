@@ -17,10 +17,12 @@ import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
+import com.garfiec.librechat.core.data.relais.ControlRules
 import com.garfiec.librechat.core.data.relais.RelayDeadline
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ServerFrame
 import com.garfiec.librechat.core.data.relais.decodeData
+import com.garfiec.librechat.core.data.relais.fermerFrame
 import com.garfiec.librechat.core.data.relais.helloFrame
 import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.parseServerFrame
@@ -73,6 +75,9 @@ class RelaisService : Service() {
     private var socket: WebSocket? = null
     private var session: Job? = null
     private var deadlineMs: Long = 0L
+
+    /** La portée que le serveur a accordée à cette session (`bienvenue`), remise à `reseau` à chaque connexion. */
+    private var portee: String = RelayProtocol.PORTEE_RESEAU
     private var demandId: String? = null
 
     /** The Wi-Fi name shown in the notification, read when the relay opens (null when Android hides it). */
@@ -89,6 +94,12 @@ class RelaisService : Service() {
     private var lastAction: String? = null
     private var ticker: Job? = null
 
+    /** Whether this session carries the screen control (protocol 2): asked at open, granted by the person. */
+    private var controle = false
+
+    /** Le serveur n'a pas accordé le contrôle demandé (portée reseau) : affiché dans la notification, sans bouton à part. */
+    private var controleRefuse = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -101,8 +112,30 @@ class RelaisService : Service() {
         when (intent?.action) {
             // Arrêter, depuis la notification : ferme le relais (socket, flux, réseau) et s'arrête.
             ACTION_STOP -> {
+                // Le titulaire arrête le contrôle : le serveur le lit comme `arret_titulaire` (protocole 2).
+                if (relay.controlGranted) sendFermer("arret_titulaire")
                 relay.close("arrêté par la personne")
                 stopSelf()
+            }
+            // Contrôle accordé alors que le relais tourne déjà (réseau) : le nouveau hello porte la portée « controle ».
+            RelaisDemandes.ACTION_CONTROL -> {
+                demandId = intent.getStringExtra(EXTRA_DEMAND) ?: demandId
+                deadlineMs = intent.getLongExtra(EXTRA_DEADLINE_MS, deadlineMs)
+                controle = true
+                controleRefuse = false
+                updateNotification()
+                if (session != null) socket?.close(RelayProtocol.CLOSE_NORMAL, "remplace") else startSession()
+            }
+            // Accepter un contrôle du téléphone (notification) : ouvre le contrôle pour la durée choisie.
+            RelaisDemandes.ACTION_CONTROL_ALLOW -> {
+                val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID)
+                val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.CONTROL_DEFAULT_MINUTES)
+                relay.answerControl(id, minutes, allow = true)
+            }
+            // Refuser un contrôle : le refus part au planificateur ; sans relais ouvert, le service s'arrête.
+            RelaisDemandes.ACTION_CONTROL_REFUSE -> {
+                relay.answerControl(intent.getStringExtra(RelaisDemandes.EXTRA_ID), 0, allow = false)
+                if (relay.state.value !is LocalRelayState.Open) stopSelf()
             }
             // Autoriser, depuis la notification : ouvre pour la durée choisie, puis démarre la session.
             RelaisDemandes.ACTION_ALLOW -> {
@@ -119,10 +152,16 @@ class RelaisService : Service() {
             else -> {
                 demandId = intent?.getStringExtra(EXTRA_DEMAND)
                 deadlineMs = intent?.getLongExtra(EXTRA_DEADLINE_MS, 0L) ?: 0L
+                controle = intent?.getBooleanExtra(EXTRA_CONTROLE, false) ?: false
                 startSession()
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** Sends `fermer` on the socket (protocol 2), best effort: the close follows. */
+    private fun sendFermer(raison: String) {
+        runCatching { socket?.send(fermerFrame(raison)) }
     }
 
     private fun startSession() {
@@ -150,6 +189,8 @@ class RelaisService : Service() {
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                // Le contrôle ne se coupe pas sur un changement de réseau : son échéance tient (protocole 2).
+                if (controle) return
                 // Ouvert sur le Wi-Fi, et le Wi-Fi n'est plus le réseau actif : fermeture (point 5).
                 if (startedOnWifi && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                     relay.close("réseau Wi-Fi quitté")
@@ -163,6 +204,7 @@ class RelaisService : Service() {
 
             override fun onLost(network: Network) {
                 // Le relais ne se ferme pas seulement sur un Wi-Fi de confiance : toute perte le ferme (point 5).
+                if (controle) return
                 relay.close("réseau perdu")
             }
         }
@@ -208,6 +250,8 @@ class RelaisService : Service() {
     }
 
     private suspend fun connectSocket(): Boolean {
+        portee = RelayProtocol.PORTEE_RESEAU
+        controleRefuse = false
         val base = settings.baseUrl.first().trimEnd('/')
         if (base.isEmpty()) {
             Logger.w { "Relay: no agent address, not opening" }
@@ -237,6 +281,12 @@ class RelaisService : Service() {
             demande = demandId,
             expireA = expire,
             wifi = wifi,
+            // Le contrôle n'est annoncé qu'à un téléphone qui peut le faire (service d'accessibilité).
+            capacites = if (controle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                listOf(RelayProtocol.CAP_RESEAU, RelayProtocol.CAP_CONTROLE)
+            } else {
+                listOf(RelayProtocol.CAP_RESEAU)
+            },
         )
     }
 
@@ -258,7 +308,15 @@ class RelaisService : Service() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             when (val frame = parseServerFrame(text)) {
                 null -> Logger.w { "Relay: unreadable frame dropped" }
-                is ServerFrame.Bienvenue -> Logger.i { "Relay: welcomed, expires ${frame.expireA}" }
+                is ServerFrame.Bienvenue -> {
+                    Logger.i { "Relay: welcomed, expires ${frame.expireA}, portee ${frame.portee}" }
+                    portee = frame.portee
+                    // Contrôle demandé, mais le serveur ne l'accorde pas : on le dit, on ne ferme rien (protocole 2).
+                    if (controle && frame.portee != RelayProtocol.PORTEE_CONTROLE) {
+                        Logger.w { "Relay: control not granted by the server (portee ${frame.portee})" }
+                        notifyControleRefuse()
+                    }
+                }
                 is ServerFrame.Cmd -> scope.launch { answer(webSocket, frame) }
                 is ServerFrame.TcpClose -> flows.close(frame.flux)
                 is ServerFrame.Pause -> flows.pauseByServer(frame.flux, true)
@@ -321,9 +379,22 @@ class RelaisService : Service() {
             }
             "debit" -> runOrErr(cmd.id) { commands.debit(cmd.args.int("duree_s") ?: 10) }
             "tcp_open" -> flows.open(webSocket, cmd)
+            in ControlRules.COMMANDES -> controlReply(cmd)
             else -> repErr(cmd.id, "commande inconnue : ${cmd.cmd}")
         }
         webSocket.send(reply)
+    }
+
+    /**
+     * A control command (protocol 2). Refused with `controle_inactif` unless the control is granted
+     * and its échéance not passed; the service's own refusals come back as normalised errors.
+     */
+    private suspend fun controlReply(cmd: ServerFrame.Cmd): String {
+        val now = System.currentTimeMillis()
+        if (!ControlRules.controlActive(relay.controlGranted, portee, deadlineMs, now)) {
+            return repErr(cmd.id, "controle_inactif")
+        }
+        return runOrErr(cmd.id) { ControleCommands.run(applicationContext, cmd.cmd, cmd.args) }
     }
 
     private suspend fun runOrErr(id: String, block: suspend () -> JsonElement): String =
@@ -367,6 +438,13 @@ class RelaisService : Service() {
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
             PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
+        // Service d'accessibilité coupé : un tap ouvre ses réglages pour le rallumer (contrat, « Erreurs »).
+        val accessibilite = PendingIntent.getActivity(
+            this,
+            ACCESSIBILITE_REQUEST,
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val stop = PendingIntent.getService(
             this,
             STOP_REQUEST,
@@ -376,27 +454,44 @@ class RelaisService : Service() {
         val minutes = if (deadlineMs > 0) remainingMinutes(deadlineMs, System.currentTimeMillis()) else 0
         val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
         val text = if (deadlineMs > 0) "Ouvert sur $where, encore $minutes min" else "Ouverture en cours"
+        val title = if (controle || controleRefuse) "Contrôle du téléphone" else "Relais réseau local"
+        val accessibiliteCoupee = controle && ControleService.instance == null
+        val controlText = when {
+            controleRefuse -> "Contrôle non accordé par le serveur : seul le relais réseau reste ouvert"
+            !controle -> text
+            accessibiliteCoupee -> "Service d'accessibilité coupé : touche pour l'activer, Arrêter reprend la main"
+            else -> "Eva a la main sur ton écran, encore $minutes min : Arrêter reprend la main"
+        }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("Relais réseau local")
-            .setContentText(text)
+            .setContentTitle(title)
+            .setContentText(controlText)
             .setSubText(lastAction?.let { "Dernière action : $it" })
             .setOngoing(true)
             // Mise à jour de la notification (minutes, dernière action) : pas de son ni de vibration à chaque fois (point 3).
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
+            .setContentIntent(if (accessibiliteCoupee) accessibilite else open)
             .addAction(0, "Arrêter", stop)
             .build()
+    }
+
+    /** Posts the « contrôle non accordé » notice when the server granted only the network scope. */
+    private fun notifyControleRefuse() {
+        controleRefuse = true
+        controle = false
+        updateNotification()
     }
 
     companion object {
         const val EXTRA_DEMAND = "demande"
         const val EXTRA_DEADLINE_MS = "echeance_ms"
+        const val EXTRA_CONTROLE = "controle"
         const val ACTION_STOP = "com.garfiec.librechat.relais.STOP"
         private const val MINUTE_MS = 60_000L
         private const val CHANNEL = "relais_lan_ouvert"
         private const val NOTIFICATION_ID = 4121
         private const val STOP_REQUEST = 3
+        private const val ACCESSIBILITE_REQUEST = 7
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
     }

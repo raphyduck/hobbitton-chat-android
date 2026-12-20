@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Le service d'accessibilité du contrôle de l'écran (protocole 2). Il ne lit pas le contenu de
+    l'écran par lui-même : il ne sert qu'aux commandes envoyées pendant un contrôle accordé.
+    Les événements sont filtrés au minimum (classe de fenêtre), aucun texte n'est gardé.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/controle_service_description"
+    android:notificationTimeout="100" />

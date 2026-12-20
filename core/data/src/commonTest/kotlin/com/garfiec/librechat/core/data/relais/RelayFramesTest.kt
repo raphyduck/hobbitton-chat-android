@@ -83,9 +83,28 @@ class RelayFramesTest {
         val wifi = buildJsonObject { put("ssid", "Maison") }
         val hello = helloFrame("Pixel 8", "1.42", "d-1", "2026-12-09T12:00:00Z", wifi)
         assertTrue(hello.contains("\"t\":\"hello\""))
-        assertTrue(hello.contains("\"protocole\":1"))
+        assertTrue(hello.contains("\"protocole\":2"))
         assertTrue(hello.contains("\"demande\":\"d-1\""))
         assertTrue(hello.contains("\"wifi\":{\"ssid\":\"Maison\"}"))
+    }
+
+    @Test
+    fun `the hello lists the capabilities, the network one by default`() {
+        val hello = helloFrame("Pixel 8", "1.42", null, "2026-12-09T12:00:00Z", buildJsonObject {})
+        assertTrue(hello.contains("\"capacites\":[\"reseau\"]"))
+        val avecControle = helloFrame(
+            "Pixel 8", "1.42", null, "2026-12-09T12:00:00Z", buildJsonObject {},
+            capacites = listOf("reseau", "controle"),
+        )
+        assertTrue(avecControle.contains("\"capacites\":[\"reseau\",\"controle\"]"))
+    }
+
+    @Test
+    fun `a bienvenue without portee is the network scope, a controle one is read`() {
+        val reseau = parseServerFrame("""{"t":"bienvenue","expire_a":"2026-12-09T12:00:00Z"}""")
+        assertEquals(ServerFrame.Bienvenue("2026-12-09T12:00:00Z", "reseau"), reseau)
+        val controle = parseServerFrame("""{"t":"bienvenue","expire_a":"2026-12-09T12:00:00Z","portee":"controle"}""")
+        assertEquals(ServerFrame.Bienvenue("2026-12-09T12:00:00Z", "controle"), controle)
     }
 
     @Test

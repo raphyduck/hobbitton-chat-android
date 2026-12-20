@@ -36,8 +36,11 @@ fun decodeData(frame: ByteArray): Pair<Int, ByteArray>? {
 
 /** A text frame the server sent, read by its `t` field. */
 sealed interface ServerFrame {
-    /** `{"t":"bienvenue","expire_a":"…"}`: the échéance the server keeps. */
-    data class Bienvenue(val expireA: String) : ServerFrame
+    /**
+     * `{"t":"bienvenue","expire_a":"…","portee":"…"}`: the échéance the server keeps, and the scope
+     * it grants (`reseau` by default; `controle` only when the demand asked for it at `hello`).
+     */
+    data class Bienvenue(val expireA: String, val portee: String = RelayProtocol.PORTEE_RESEAU) : ServerFrame
 
     /** `{"t":"cmd","id","cmd","args"}`: a command to run; [args] is the object as sent. */
     data class Cmd(val id: String, val cmd: String, val args: JsonObject) : ServerFrame
@@ -61,7 +64,10 @@ fun parseServerFrame(text: String): ServerFrame? {
     val obj = runCatching { relayJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
     val t = obj.string("t") ?: return null
     return when (t) {
-        "bienvenue" -> ServerFrame.Bienvenue(obj.string("expire_a") ?: return null)
+        "bienvenue" -> ServerFrame.Bienvenue(
+            expireA = obj.string("expire_a") ?: return null,
+            portee = obj.string("portee") ?: RelayProtocol.PORTEE_RESEAU,
+        )
         "cmd" -> ServerFrame.Cmd(
             id = obj.string("id") ?: return null,
             cmd = obj.string("cmd") ?: return null,
@@ -75,13 +81,17 @@ fun parseServerFrame(text: String): ServerFrame? {
     }
 }
 
-/** `{"t":"hello",…}`, the first frame the phone sends. [demande] is the demand id, or null. */
+/**
+ * `{"t":"hello",…}`, the first frame the phone sends. [demande] is the demand id, or null.
+ * [capacites] (protocol 2) lists what this phone can do: `reseau`, and `controle` once it can.
+ */
 fun helloFrame(
     appareil: String,
     versionApp: String,
     demande: String?,
     expireA: String,
     wifi: JsonObject,
+    capacites: List<String> = listOf(RelayProtocol.CAP_RESEAU),
 ): String = relayJson.encodeToString(
     JsonObject.serializer(),
     buildJsonObject {
@@ -92,6 +102,7 @@ fun helloFrame(
         put("demande", demande?.let { JsonPrimitive(it) } ?: JsonNull)
         put("expire_a", expireA)
         put("wifi", wifi)
+        put("capacites", kotlinx.serialization.json.JsonArray(capacites.map { JsonPrimitive(it) }))
     },
 )
 
@@ -143,3 +154,12 @@ fun JsonObject.string(key: String): String? =
 /** The integer value of [key], or null when absent, a string, or not a number. */
 fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
+
+/** `{"t":"fermer","raison"}`, sent by the phone when the person stops the relay (protocol 2: `arret_titulaire`). */
+fun fermerFrame(raison: String): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "fermer")
+        put("raison", raison)
+    },
+)
