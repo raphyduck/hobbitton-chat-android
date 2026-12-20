@@ -36,7 +36,7 @@ data class PushMessage(
  * session asked for SSH through the annuaire and waits for the person's approval, which is given
  * on the SSH connector's own page, with the passkey.
  */
-enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, OTHER }
+enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, TELEPHONE_CONTROLE, OTHER }
 
 private val ntfyJson = Json { ignoreUnknownKeys = true }
 
@@ -53,6 +53,8 @@ fun parsePushLine(line: String): PushMessage? {
     val kind = when {
         // The relay's demand (09/12/2026, A1) is read before the others: its tag is its own.
         RelayProtocol.PUSH_TAG in tags -> PushKind.RELAIS_LAN
+        // The control demand (protocol 2) has its own tag, read before the generic ones.
+        RelayProtocol.CONTROL_PUSH_TAG in tags -> PushKind.TELEPHONE_CONTROLE
         "decision" in tags -> PushKind.DECISION
         "question" in tags -> PushKind.QUESTION
         "ssh" in tags -> PushKind.SSH
@@ -109,6 +111,8 @@ fun shouldNotifyPush(kind: PushKind, appInForeground: Boolean, watcherRunning: B
     kind == PushKind.SSH -> true
     // A relay demand waits for the person's answer: it is shown even on screen (09/12/2026).
     kind == PushKind.RELAIS_LAN -> true
+    // A control demand asks the person's hand on the phone: shown even on screen, like the relay's.
+    kind == PushKind.TELEPHONE_CONTROLE -> true
     appInForeground -> false
     kind == PushKind.QUESTION && watcherRunning -> false
     else -> true

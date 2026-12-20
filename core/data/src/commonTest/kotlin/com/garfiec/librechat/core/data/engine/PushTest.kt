@@ -67,6 +67,14 @@ class PushTest {
     }
 
     @Test
+    fun `a control demand is its own kind, and shows even on screen`() {
+        val line = """{"id":"c1","time":1,"event":"message","topic":"t","title":"Contrôle du téléphone",""" +
+            """"message":"Eva demande à prendre la main sur ton téléphone : x","tags":["bell","telephone_controle_demande"]}"""
+        assertEquals(PushKind.TELEPHONE_CONTROLE, parsePushLine(line)!!.kind)
+        assertTrue(shouldNotifyPush(PushKind.TELEPHONE_CONTROLE, appInForeground = true, watcherRunning = true))
+    }
+
+    @Test
     fun `a relay demand shows even on screen, a decision does not`() {
         assertTrue(shouldNotifyPush(PushKind.RELAIS_LAN, appInForeground = true, watcherRunning = true))
         assertFalse(shouldNotifyPush(PushKind.DECISION, appInForeground = true, watcherRunning = false))
