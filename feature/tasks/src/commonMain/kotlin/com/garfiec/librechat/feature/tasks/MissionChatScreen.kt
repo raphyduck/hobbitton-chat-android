@@ -122,11 +122,13 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
- * Whether the composer asks for the keyboard on this composition (20/12/2026): only for an entry
- * chosen from the drawer or the Conversations page, once per entry, never while hands-free is on.
+ * Whether the composer asks for the keyboard on this composition (20/12/2026, 21/12/2026): once per
+ * entry for an arrival that asks for it ([fromList]: the drawer, the Conversations page, a new chat,
+ * a share, a mission's link), or on a request raised while the entry was already open ([requested]:
+ * a pick of the conversation on screen). Never while hands-free is on.
  */
-internal fun composerAutoFocus(fromList: Boolean, alreadyFocused: Boolean, handsFree: Boolean): Boolean =
-    fromList && !alreadyFocused && !handsFree
+internal fun composerAutoFocus(fromList: Boolean, alreadyFocused: Boolean, requested: Boolean, handsFree: Boolean): Boolean =
+    !handsFree && ((fromList && !alreadyFocused) || requested)
 
 /**
  * One engine session, as a conversation: any session since D-082 (12/10/2026), a chat, a task of
@@ -148,8 +150,12 @@ fun MissionChatScreen(
     onChatStart: (sessionId: String, title: String) -> Unit = { _, _ -> },
     /** Non-null on a chat already under way: the bar offers a fresh one. */
     onNewChat: (() -> Unit)? = null,
-    /** True when the entry came from the drawer or the Conversations page: the keyboard may come up. */
+    /** True when the arrival asks for the keyboard (drawer, Conversations, new chat, share, mission link). */
     focusComposerOnEntry: Boolean = false,
+    /** The navigator's one-shot request for the keyboard, while this conversation is on screen (21/12/2026). */
+    focusRequested: Boolean = false,
+    /** Called once the composer has taken the focus for that request. */
+    onFocusAck: () -> Unit = {},
     viewModel: MissionChatViewModel = koinViewModel { parametersOf(MissionChatArgs(sessionId)) },
 ) {
     // Collected whatever the entry's lifecycle says (26/10/2026, Raphaël's recording and the
@@ -186,11 +192,16 @@ fun MissionChatScreen(
     // La PREMIÈRE reprise est sautée : elle suit l'ouverture, que le ViewModel a déjà servie. Sans
     // ce garde-fou chaque ouverture d'écran paierait deux fois le transcript pour le même résultat.
     var dejaRepris by rememberSaveable { mutableStateOf(false) }
-    // The keyboard comes up on the composer only when the conversation was chosen in the drawer or on
-    // the Conversations page (composerAutoFocus), and once per entry: a rotation, a question and its
-    // answer, or going back to an open conversation do not bring it up again. Launch, a notification,
-    // a share and a new chat leave it down.
+    // The keyboard comes up on the composer for an arrival that asks for it (composerAutoFocus), once
+    // per entry: a rotation, a question and its answer, or going back to an open conversation do not
+    // bring it up again. Launch and a notification leave it down. A request raised while the entry
+    // is open (a pick of the conversation on screen) is spent on the composer's focus; with
+    // hands-free on it is spent at once, so the keyboard does not surface when hands-free ends.
     var composerFocused by rememberSaveable { mutableStateOf(false) }
+    val currentOnFocusAck by rememberUpdatedState(onFocusAck)
+    LaunchedEffect(focusRequested, state.handsFree) {
+        if (focusRequested && state.handsFree) currentOnFocusAck()
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onVisible()
         if (dejaRepris) viewModel.resume() else dejaRepris = true
@@ -353,8 +364,11 @@ fun MissionChatScreen(
                     onSpeechEnd = viewModel::spoken,
                     onHandsFreeOff = { viewModel.setHandsFree(false) },
                     onRecheckPause = viewModel::loadPause,
-                    autoFocus = composerAutoFocus(focusComposerOnEntry, composerFocused, state.handsFree),
-                    onFocus = { composerFocused = true },
+                    autoFocus = composerAutoFocus(focusComposerOnEntry, composerFocused, focusRequested, state.handsFree),
+                    onFocus = {
+                        composerFocused = true
+                        currentOnFocusAck()
+                    },
                 )
             }
         },

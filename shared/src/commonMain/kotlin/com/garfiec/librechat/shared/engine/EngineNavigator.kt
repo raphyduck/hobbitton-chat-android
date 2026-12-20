@@ -61,6 +61,21 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
 
     val currentRoute: NavKey? get() = backStack.lastOrNull()
 
+    /**
+     * A one-shot request for the composer's keyboard (21/12/2026). Raised when an arrival with
+     * [EngineChat.focusComposer] lands on the conversation already at the root: the entry is kept
+     * (its typed text and staged attachments stay), and the request tells the screen to bring the
+     * keyboard up. The screen takes it when the composer has the focus ([composerFocusTaken]).
+     * Kept here, not in the screen, so it outlives an entry that sits under a mission.
+     */
+    var composerFocusRequested: Boolean = false
+        private set
+
+    /** The screen took the request: it is spent. */
+    fun composerFocusTaken() {
+        composerFocusRequested = false
+    }
+
     /** Pops one entry; at the floor, a session gives way to the Conversations page. */
     fun goBack() {
         if (backStack.size > 1) backStack.removeLastOrNull() else backToConversations()
@@ -81,12 +96,16 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
         backStack.removeLastOrNull()
     }
 
-    /** A blank chat as the root. A no-op when one is already all there is. */
-    fun newChat() = openAsRoot(EngineChat())
+    /**
+     * A blank chat as the root. A no-op when one is already all there is, the keyboard then asked
+     * for only with [focusComposer] (drawer, bar, share: 21/12/2026).
+     */
+    fun newChat(focusComposer: Boolean = false) = openAsRoot(EngineChat(focusComposer = focusComposer))
 
     /**
-     * A conversation as the root: any session (D-082). [focusComposer] is set only by the drawer and
-     * the Conversations page (20/12/2026): a notification opens the conversation without the keyboard.
+     * A conversation as the root: any session (D-082). [focusComposer] is set by the drawer, the
+     * Conversations page, a share and a mission's link (21/12/2026); a notification leaves it off, so
+     * it opens the conversation without the keyboard.
      */
     fun openChat(sessionId: String, title: String, focusComposer: Boolean = false) =
         openAsRoot(EngineChat(sessionId = sessionId, title = title, focusComposer = focusComposer))
@@ -148,8 +167,8 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
 
     /**
      * The same place, for the root: two conversations are the same when they name the same session
-     * and title, whatever the keyboard flag, so a notification on the open conversation and a pick in
-     * the drawer change nothing (20/12/2026). Other routes compare as before.
+     * and title, whatever the keyboard flag, so the entry is kept (its typed text, its attachments).
+     * Other routes compare as before.
      */
     private fun samePlace(current: NavKey?, route: NavKey): Boolean =
         if (current is EngineChat && route is EngineChat) {
@@ -158,11 +177,20 @@ class EngineNavigator(val backStack: NavBackStack<NavKey>) {
             current == route
         }
 
+    /**
+     * The root becomes [route]. Already there: the entry is kept, and only an arrival that asks for
+     * the keyboard raises the request (21/12/2026: a pick of the open conversation in the drawer, a
+     * new chat on a blank one, a share, a mission's link). Otherwise the entry is replaced, and the
+     * request is off.
+     */
     private fun openAsRoot(route: NavKey) {
         while (backStack.size > 1) backStack.removeLastOrNull()
-        if (!samePlace(backStack.lastOrNull(), route)) {
-            backStack.removeLastOrNull()
-            backStack.add(route)
+        if (samePlace(backStack.lastOrNull(), route)) {
+            if (route is EngineChat && route.focusComposer) composerFocusRequested = true
+            return
         }
+        backStack.removeLastOrNull()
+        backStack.add(route)
+        composerFocusRequested = false
     }
 }

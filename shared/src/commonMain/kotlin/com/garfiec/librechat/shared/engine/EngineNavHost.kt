@@ -310,12 +310,12 @@ private fun EngineMainLayout(
             onNewChat = {
                 onAimShare(ShareTarget.NewConversation)
                 closeDrawer()
-                navigator.newChat()
+                navigator.newChat(focusComposer = true)
             },
             onChat = { chat ->
                 onAimShare(ShareTarget.Conversation(chat.sessionId))
                 closeDrawer()
-                navigator.openChat(chat.sessionId, chat.title)
+                navigator.openChat(chat.sessionId, chat.title, focusComposer = true)
             },
             onDismiss = onDismissShare,
         )
@@ -331,7 +331,7 @@ private fun EngineMainLayout(
                     activeSessionId = activeChat,
                     onNewChat = {
                         closeDrawer()
-                        navigator.newChat()
+                        navigator.newChat(focusComposer = true)
                     },
                     onOpenChat = { chat ->
                         closeDrawer()
@@ -395,14 +395,16 @@ private fun EngineMainLayout(
                     navigator.chatStarted(sessionId, title)
                     refreshChats()
                 },
-                onNewChat = { navigator.newChat() },
+                onNewChat = { navigator.newChat(focusComposer = true) },
                 onBack = { navigator.goBack() },
+                composerFocusRequested = { navigator.composerFocusRequested },
+                onComposerFocusTaken = navigator::composerFocusTaken,
             )
             tasksEntries(
                 onBack = { navigator.goBack() },
                 onOpenDrawer = openDrawer,
                 onOpenMission = { navigator.openMission(it) },
-                onOpenConversation = { sessionId, title -> navigator.openChat(sessionId, title) },
+                onOpenConversation = { sessionId, title -> navigator.openChat(sessionId, title, focusComposer = true) },
             )
             entry<EngineAppSettings> {
                 // Read on every arrival: the deployment's models may have moved since.
