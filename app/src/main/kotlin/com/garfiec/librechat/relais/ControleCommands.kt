@@ -50,28 +50,28 @@ object ControleCommands {
         val sansService = cmd in COMMANDES_SANS_SERVICE
         // Sous Android 11 (API 30), le service ne sert ni à la capture ni à l'action IME : refusé.
         if (!sansService && cmd in ControlRules.COMMANDES_CAPTURE && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            throw ControleError("permission_manquante:capture_ecran_api30")
+            refuser("permission_manquante:capture_ecran_api30")
         }
         val service = ControleService.instance
         if (service == null && cmd in ControlRules.COMMANDES_AVEC_ACCESSIBILITE + ControlRules.COMMANDES_CAPTURE) {
-            throw ControleError("service_desactive")
+            refuser("service_desactive")
         }
         if (cmd !in COMMANDES_SANS_SERVICE && cmd !in COMMANDES_SANS_VERROU && ecranVerrouille(service)) {
-            throw ControleError("ecran_verrouille")
+            refuser("ecran_verrouille")
         }
         return when (cmd) {
             "ecran_capture" -> capture(service!!, args)
             "arbre" -> arbre(service!!, args)
             "touche" -> touche(service!!, args)
-            "ouvrir_reglages" -> ouvrirReglages(service ?: throw ControleError("service_desactive"), args)
-            "ouvrir_app" -> ouvrirApp(service ?: throw ControleError("service_desactive"), args)
-            "applis" -> applis(service ?: throw ControleError("service_desactive"))
+            "ouvrir_reglages" -> ouvrirReglages(service ?: refuser("service_desactive"), args)
+            "ouvrir_app" -> ouvrirApp(service ?: refuser("service_desactive"), args)
+            "applis" -> applis(service ?: refuser("service_desactive"))
             "toucher" -> { verifierEcran(args); toucher(service!!, args) }
             "glisser" -> glisser(service!!, args)
             "saisir" -> saisir(service!!, args)
-            "reglage_lire" -> reglageLire(service ?: throw ControleError("service_desactive"), args)
-            "reglage_ecrire" -> reglageEcrire(service ?: throw ControleError("service_desactive"), args)
-            else -> throw ControleError("commande_inconnue:$cmd")
+            "reglage_lire" -> ControleReglages.lire(service ?: refuser("service_desactive"), args)
+            "reglage_ecrire" -> ControleReglages.ecrire(service ?: refuser("service_desactive"), args)
+            else -> refuser("commande_inconnue:$cmd")
         }
     }
 
@@ -181,16 +181,16 @@ object ControleCommands {
             "verrouiller" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN else null
             "entree" -> {
                 // Entrée du clavier : l'action « IME entrée » du champ qui a le focus (API 30).
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ControleError("permission_manquante:api30")
-                val champ = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw ControleError("pas_de_champ")
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) refuser("permission_manquante:api30")
+                val champ = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: refuser("pas_de_champ")
                 if (!champ.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
-                    throw ControleError("action_refusee")
+                    refuser("action_refusee")
                 }
                 return buildJsonObject { put("ok", true) }
             }
             else -> null
-        } ?: throw ControleError("touche_inconnue")
-        if (!service.performGlobalAction(action)) throw ControleError("action_refusee")
+        } ?: refuser("touche_inconnue")
+        if (!service.performGlobalAction(action)) refuser("action_refusee")
         return buildJsonObject { put("ok", true) }
     }
 
@@ -220,106 +220,6 @@ object ControleCommands {
             ?: throw ControleError("appli_introuvable")
         service.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         return buildJsonObject { put("ok", true) }
-    }
-
-    /** Lit un réglage système, sécurisé ou global (contrat : `espace` ∈ system, secure, global). */
-    private fun reglageLire(service: ControleService, args: JsonObject): JsonElement {
-        val espace = args.string("espace") ?: throw ControleError("argument_absent:espace")
-        val cle = args.string("cle") ?: throw ControleError("argument_absent:cle")
-        if (!ControlRules.reglageAutorise(cle)) throw ControleError(ControlRules.ERREUR_RACINE)
-        val resolver = service.contentResolver
-        val valeur = when (espace) {
-            "system" -> Settings.System.getString(resolver, cle)
-            "secure" -> Settings.Secure.getString(resolver, cle)
-            "global" -> Settings.Global.getString(resolver, cle)
-            else -> throw ControleError("espace_inconnu")
-        }
-        return buildJsonObject { put("valeur", valeur) }
-    }
-
-    /**
-     * Écrit un réglage (contrat, « Types des valeurs ») : luminosité, veille, bascules, lampe, volume.
-     * Chaque écriture demande sa permission Android ; une absente est `permission_manquante:<nom>`.
-     */
-    private fun reglageEcrire(service: ControleService, args: JsonObject): JsonElement {
-        val nom = args.string("nom") ?: throw ControleError("argument_absent:nom")
-        if (!ControlRules.reglageAutorise(nom)) throw ControleError(ControlRules.ERREUR_RACINE)
-        val valeur = args["valeur"] ?: throw ControleError("argument_absent:valeur")
-        val resolver = service.contentResolver
-        fun systeme(cle: String, v: Int) {
-            if (!Settings.System.canWrite(service)) throw ControleError("permission_manquante:WRITE_SETTINGS")
-            Settings.System.putInt(resolver, cle, v)
-        }
-        when (nom) {
-            "luminosite" -> {
-                val v = entier(valeur, 0, 255, nom)
-                systeme(Settings.System.SCREEN_BRIGHTNESS, v)
-            }
-            "veille_ecran_s" -> {
-                val v = entier(valeur, 15, 1800, nom)
-                systeme(Settings.System.SCREEN_OFF_TIMEOUT, v * 1000)
-            }
-            "luminosite_auto" -> systeme(
-                Settings.System.SCREEN_BRIGHTNESS_MODE,
-                if (booleen(valeur, nom)) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
-            )
-            "rotation_auto" -> systeme(Settings.System.ACCELEROMETER_ROTATION, if (booleen(valeur, nom)) 1 else 0)
-            "ne_pas_deranger" -> {
-                val manager = service.getSystemService(android.app.NotificationManager::class.java)
-                    ?: throw ControleError("service_desactive")
-                if (!manager.isNotificationPolicyAccessGranted) {
-                    throw ControleError("permission_manquante:ACCESS_NOTIFICATION_POLICY")
-                }
-                manager.setInterruptionFilter(
-                    if (booleen(valeur, nom)) android.app.NotificationManager.INTERRUPTION_FILTER_NONE
-                    else android.app.NotificationManager.INTERRUPTION_FILTER_ALL,
-                )
-            }
-            "lampe" -> {
-                val camera = service.getSystemService(android.hardware.camera2.CameraManager::class.java)
-                    ?: throw ControleError("service_desactive")
-                val id = camera.cameraIdList.firstOrNull() ?: throw ControleError("lampe_absente")
-                camera.setTorchMode(id, booleen(valeur, nom))
-            }
-            "volume" -> {
-                val obj = valeur as? JsonObject ?: throw ControleError("argument_mal_forme:volume")
-                val index = ControlRules.volumeIndex(obj.string("flux") ?: "") ?: throw ControleError("flux_inconnu")
-                val niveau = entier(obj["niveau"] ?: throw ControleError("argument_absent:niveau"), 0, 100, "niveau")
-                val audio = service.getSystemService(android.media.AudioManager::class.java)
-                    ?: throw ControleError("service_desactive")
-                try {
-                    audio.setStreamVolume(index.toStreamType(), niveau * audio.getStreamMaxVolume(index.toStreamType()) / 100, 0)
-                } catch (e: SecurityException) {
-                    throw ControleError("permission_manquante:ACCESS_NOTIFICATION_POLICY")
-                }
-            }
-            else -> throw ControleError("reglage_inconnu:$nom")
-        }
-        return buildJsonObject { put("ok", true) }
-    }
-
-    /** Index du contrat (musique, sonnerie, notification, alarme, appel) vers le flux Android. */
-    private fun Int.toStreamType(): Int = when (this) {
-        0 -> android.media.AudioManager.STREAM_MUSIC
-        1 -> android.media.AudioManager.STREAM_RING
-        2 -> android.media.AudioManager.STREAM_NOTIFICATION
-        3 -> android.media.AudioManager.STREAM_ALARM
-        else -> android.media.AudioManager.STREAM_VOICE_CALL
-    }
-
-    private fun entier(v: JsonElement, min: Int, max: Int, nom: String): Int {
-        val n = (v as? JsonPrimitive)?.content?.toIntOrNull() ?: throw ControleError("argument_mal_forme:$nom")
-        if (n !in min..max) throw ControleError("argument_hors_bornes:$nom")
-        return n
-    }
-
-    private fun booleen(v: JsonElement, nom: String): Boolean {
-        val p = v as? JsonPrimitive ?: throw ControleError("argument_mal_forme:$nom")
-        return when (p.content) {
-            "true" -> true
-            "false" -> false
-            else -> throw ControleError("argument_mal_forme:$nom")
-        }
     }
 
     private fun applis(service: ControleService): JsonElement {
@@ -360,18 +260,18 @@ object ControleCommands {
 
     /** Puts text in the focused field (or the node's), at most 500 characters. Only the length is logged. */
     private fun saisir(service: ControleService, args: JsonObject): JsonElement {
-        val texte = args.string("texte") ?: throw ControleError("argument_absent:texte")
-        if (!ControlRules.trameAcceptee(texte.length) || texte.length > 500) throw ControleError("texte_trop_long")
+        val texte = args.string("texte") ?: refuser("argument_absent:texte")
+        if (!ControlRules.trameAcceptee(texte.length) || texte.length > 500) refuser("texte_trop_long")
         val noeud = args.int("noeud")?.let { noeuds[it] } ?: service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (noeud == null) throw ControleError("pas_de_champ")
+        if (noeud == null) refuser("pas_de_champ")
         // Un champ de mot de passe ne reçoit jamais de texte par ce chemin (contrat : pas de saisie en mot de passe).
-        if (noeud.isPassword) throw ControleError("champ_protege")
+        if (noeud.isPassword) refuser("champ_protege")
         val remplacer = args["remplacer"]?.let { (it as? JsonPrimitive)?.content == "true" } ?: false
         val valeur = if (remplacer) texte else (noeud.text?.toString().orEmpty() + texte)
         val ok = noeud.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valeur)
         })
-        if (!ok) throw ControleError("action_refusee")
+        if (!ok) refuser("action_refusee")
         return buildJsonObject { put("ok", true); put("longueur", texte.length) }
     }
 
@@ -432,5 +332,117 @@ object ControleCommands {
     }
 }
 
+/** Les réglages système (contrat, « Commandes » : `reglage_lire`, `reglage_ecrire`), à part pour borner l'objet des commandes. */
+object ControleReglages {
+    /** Lit un réglage système, sécurisé ou global (contrat : `espace` ∈ system, secure, global). */
+    fun lire(service: ControleService, args: JsonObject): JsonElement {
+        val espace = args.string("espace") ?: throw ControleError("argument_absent:espace")
+        val cle = args.string("cle") ?: throw ControleError("argument_absent:cle")
+        if (!ControlRules.reglageAutorise(cle)) throw ControleError(ControlRules.ERREUR_RACINE)
+        val resolver = service.contentResolver
+        val valeur = when (espace) {
+            "system" -> Settings.System.getString(resolver, cle)
+            "secure" -> Settings.Secure.getString(resolver, cle)
+            "global" -> Settings.Global.getString(resolver, cle)
+            else -> throw ControleError("espace_inconnu")
+        }
+        return buildJsonObject { put("valeur", valeur) }
+    }
+
+    /**
+     * Écrit un réglage (contrat, « Types des valeurs ») : luminosité, veille, bascules, lampe, volume.
+     * Chaque écriture demande sa permission Android ; une absente est `permission_manquante:<nom>`.
+     */
+    fun ecrire(service: ControleService, args: JsonObject): JsonElement {
+        val nom = args.string("nom") ?: refuser("argument_absent:nom")
+        if (!ControlRules.reglageAutorise(nom)) refuser(ControlRules.ERREUR_RACINE)
+        val valeur = args["valeur"] ?: refuser("argument_absent:valeur")
+        val resolver = service.contentResolver
+        fun systeme(cle: String, v: Int) {
+            if (!Settings.System.canWrite(service)) refuser("permission_manquante:WRITE_SETTINGS")
+            Settings.System.putInt(resolver, cle, v)
+        }
+        when (nom) {
+            "luminosite" -> {
+                val v = entier(valeur, 0, 255, nom)
+                systeme(Settings.System.SCREEN_BRIGHTNESS, v)
+            }
+            "veille_ecran_s" -> {
+                val v = entier(valeur, 15, 1800, nom)
+                systeme(Settings.System.SCREEN_OFF_TIMEOUT, v * 1000)
+            }
+            "luminosite_auto" -> systeme(
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (booleen(valeur, nom)) {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                } else {
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+                },
+            )
+            "rotation_auto" -> systeme(Settings.System.ACCELEROMETER_ROTATION, if (booleen(valeur, nom)) 1 else 0)
+            "ne_pas_deranger" -> {
+                val manager = service.getSystemService(android.app.NotificationManager::class.java)
+                    ?: refuser("service_desactive")
+                if (!manager.isNotificationPolicyAccessGranted) {
+                    refuser("permission_manquante:ACCESS_NOTIFICATION_POLICY")
+                }
+                val filtre = if (booleen(valeur, nom)) {
+                    android.app.NotificationManager.INTERRUPTION_FILTER_NONE
+                } else {
+                    android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                }
+                manager.setInterruptionFilter(filtre)
+            }
+            "lampe" -> {
+                val camera = service.getSystemService(android.hardware.camera2.CameraManager::class.java)
+                    ?: refuser("service_desactive")
+                val id = camera.cameraIdList.firstOrNull() ?: refuser("lampe_absente")
+                camera.setTorchMode(id, booleen(valeur, nom))
+            }
+            "volume" -> {
+                val obj = valeur as? JsonObject ?: refuser("argument_mal_forme:volume")
+                val index = ControlRules.volumeIndex(obj.string("flux") ?: "") ?: refuser("flux_inconnu")
+                val niveau = entier(obj["niveau"] ?: refuser("argument_absent:niveau"), 0, 100, "niveau")
+                val audio = service.getSystemService(android.media.AudioManager::class.java)
+                    ?: refuser("service_desactive")
+                try {
+                    audio.setStreamVolume(index.toStreamType(), niveau * audio.getStreamMaxVolume(index.toStreamType()) / 100, 0)
+                } catch (e: SecurityException) {
+                    throw ControleError("permission_manquante:ACCESS_NOTIFICATION_POLICY", e)
+                }
+            }
+            else -> refuser("reglage_inconnu:$nom")
+        }
+        return buildJsonObject { put("ok", true) }
+    }
+
+    /** Index du contrat (musique, sonnerie, notification, alarme, appel) vers le flux Android. */
+    private fun Int.toStreamType(): Int = when (this) {
+        0 -> android.media.AudioManager.STREAM_MUSIC
+        1 -> android.media.AudioManager.STREAM_RING
+        2 -> android.media.AudioManager.STREAM_NOTIFICATION
+        3 -> android.media.AudioManager.STREAM_ALARM
+        else -> android.media.AudioManager.STREAM_VOICE_CALL
+    }
+
+    private fun entier(v: JsonElement, min: Int, max: Int, nom: String): Int {
+        val n = (v as? JsonPrimitive)?.content?.toIntOrNull() ?: throw ControleError("argument_mal_forme:$nom")
+        if (n !in min..max) throw ControleError("argument_hors_bornes:$nom")
+        return n
+    }
+
+    private fun booleen(v: JsonElement, nom: String): Boolean {
+        val p = v as? JsonPrimitive ?: throw ControleError("argument_mal_forme:$nom")
+        return when (p.content) {
+            "true" -> true
+            "false" -> false
+            else -> throw ControleError("argument_mal_forme:$nom")
+        }
+    }
+}
+
 /** A normalised refusal of the control, sent back as the `erreur` of the answer. */
-class ControleError(val code: String) : RuntimeException(code)
+class ControleError(val code: String, cause: Throwable? = null) : RuntimeException(code, cause)
+
+/** Refuse la commande avec son code normalisé (contrat, « Erreurs normalisées »). */
+private fun refuser(code: String): Nothing = throw ControleError(code)
