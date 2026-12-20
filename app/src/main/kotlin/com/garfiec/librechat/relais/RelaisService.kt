@@ -75,6 +75,9 @@ class RelaisService : Service() {
     private var socket: WebSocket? = null
     private var session: Job? = null
     private var deadlineMs: Long = 0L
+
+    /** La portée que le serveur a accordée à cette session (`bienvenue`), remise à `reseau` à chaque connexion. */
+    private var portee: String = RelayProtocol.PORTEE_RESEAU
     private var demandId: String? = null
 
     /** The Wi-Fi name shown in the notification, read when the relay opens (null when Android hides it). */
@@ -116,7 +119,6 @@ class RelaisService : Service() {
                 val id = intent.getStringExtra(RelaisDemandes.EXTRA_ID)
                 val minutes = intent.getIntExtra(RelaisDemandes.EXTRA_MINUTES, RelayProtocol.CONTROL_DEFAULT_MINUTES)
                 relay.answerControl(id, minutes, allow = true)
-                startSessionFromRelay(controle = true, demandId = id)
             }
             // Refuser un contrôle : le refus part au planificateur ; sans relais ouvert, le service s'arrête.
             RelaisDemandes.ACTION_CONTROL_REFUSE -> {
@@ -143,15 +145,6 @@ class RelaisService : Service() {
             }
         }
         return START_NOT_STICKY
-    }
-
-    /** The control's accept comes from the notification: the session starts with the demand it answers. */
-    private fun startSessionFromRelay(controle: Boolean, demandId: String?) {
-        this.controle = controle
-        this.demandId = demandId
-        val ouvert = relay.state.value as? LocalRelayState.Open
-        if (ouvert != null) deadlineMs = System.currentTimeMillis() + ouvert.minutesLeft * 60_000L
-        startSession()
     }
 
     /** Sends `fermer` on the socket (protocol 2), best effort: the close follows. */
@@ -245,6 +238,7 @@ class RelaisService : Service() {
     }
 
     private suspend fun connectSocket(): Boolean {
+        portee = RelayProtocol.PORTEE_RESEAU
         val base = settings.baseUrl.first().trimEnd('/')
         if (base.isEmpty()) {
             Logger.w { "Relay: no agent address, not opening" }
@@ -275,7 +269,7 @@ class RelaisService : Service() {
             expireA = expire,
             wifi = wifi,
             // Le contrôle n'est annoncé qu'à un téléphone qui peut le faire (service d'accessibilité).
-            capacites = if (ControleService.instance != null || controle) {
+            capacites = if (controle && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 listOf(RelayProtocol.CAP_RESEAU, RelayProtocol.CAP_CONTROLE)
             } else {
                 listOf(RelayProtocol.CAP_RESEAU)
@@ -303,6 +297,7 @@ class RelaisService : Service() {
                 null -> Logger.w { "Relay: unreadable frame dropped" }
                 is ServerFrame.Bienvenue -> {
                     Logger.i { "Relay: welcomed, expires ${frame.expireA}, portee ${frame.portee}" }
+                    portee = frame.portee
                     // Contrôle demandé, mais le serveur ne l'accorde pas : on le dit, on ne ferme rien (protocole 2).
                     if (controle && frame.portee != RelayProtocol.PORTEE_CONTROLE) {
                         Logger.w { "Relay: control not granted by the server (portee ${frame.portee})" }
@@ -383,10 +378,10 @@ class RelaisService : Service() {
      */
     private suspend fun controlReply(cmd: ServerFrame.Cmd): String {
         val now = System.currentTimeMillis()
-        if (!ControlRules.controlActive(relay.controlGranted, deadlineMs, now)) {
+        if (!ControlRules.controlActive(relay.controlGranted, portee, deadlineMs, now)) {
             return repErr(cmd.id, "controle_inactif")
         }
-        return runOrErr(cmd.id) { ControleCommands.run(cmd.cmd, cmd.args) }
+        return runOrErr(cmd.id) { ControleCommands.run(applicationContext, cmd.cmd, cmd.args) }
     }
 
     private suspend fun runOrErr(id: String, block: suspend () -> JsonElement): String =

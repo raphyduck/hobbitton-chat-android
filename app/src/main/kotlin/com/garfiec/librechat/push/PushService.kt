@@ -171,7 +171,7 @@ class PushService : Service() {
                         if (isFreshDemand(message.time, System.currentTimeMillis())) {
                             val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L
                             parseControlDemand(message.text, message.click)?.let {
-                                RelaisDemandes.onControlDemand(applicationContext, relay, it, expiresAtMs)
+                                RelaisDemandes.onControlDemand(applicationContext, it, expiresAtMs)
                             }
                         }
                         continue

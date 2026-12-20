@@ -24,11 +24,11 @@ sans l'accord de la personne sur le téléphone. Le contrat côté serveur est d
 ## Limites
 
 - Les gestes aux coordonnées passent par la dernière capture ; un écran qui a changé répond `ecran_change`.
-- Une capture d'écran demande Android 11 (API 30) ou plus ; en dessous, `permission_manquante:capture_ecran_api30`.
+- Sous Android 11 (API 30), toute commande d'écran répond `service_desactive`, comme sans service d'accessibilité.
 - Les réglages Wi-Fi, Bluetooth, avion, données, NFC et localisation ne se changent pas sans droits
   root : `non_permis_sans_root`.
 - Deux captures à moins d'une seconde d'écart sont refusées (`capture_trop_rapide`).
-- Une capture trop lourde pour la trame est refusée (`capture_trop_lourde`), elle n'est pas tronquée.
+- Une capture trop lourde pour la trame est réduite (qualité, puis taille) jusqu'à passer sous la limite ; elle n'est jamais tronquée.
 
 ## Journal
 

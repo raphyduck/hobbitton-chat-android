@@ -24,6 +24,11 @@ class ControleService : AccessibilityService() {
         }
     }
 
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
     override fun onInterrupt() {
         // Rien à interrompre : les gestes sont ponctuels.
     }

@@ -2,78 +2,48 @@ package com.garfiec.librechat.relais
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.graphics.Path
 import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
+import com.garfiec.librechat.core.data.relais.CaptureThrottle
 import com.garfiec.librechat.core.data.relais.ControlRules
-import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.string
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
  * The commands of the screen control (protocol 2, contrat « Commandes »). Each one is checked here
- * before it touches the screen; errors are normalised (`service_desactive`, `ecran_verrouille`,
+ * before it touches the screen. Errors are normalised (`service_desactive`, `ecran_verrouille`,
  * `ecran_change`, `noeud_inconnu`, `capture_trop_rapide`, `permission_manquante:<nom>`).
- * The node table is rebuilt at each `arbre`; an id from an earlier tree is `noeud_inconnu`.
+ * The node table is rebuilt at each `arbre`: an id from an earlier tree is `noeud_inconnu`.
+ * Commands run one at a time under [verrou]: the node table and the last capture are shared.
  */
 object ControleCommands {
 
-    /** The ids of the last tree, to act on a node without sending its text. */
-    private val noeuds = LinkedHashMap<Int, AccessibilityNodeInfo>()
-    private var nextId = 0
+    /** One command at a time: the node table and the capture reference are shared state. */
+    private val verrou = Mutex()
 
-    /** Captures at least one second apart (contrat, « Erreurs normalisées »). */
-    private val captureThrottle = CaptureThrottle(now = { System.currentTimeMillis() })
+    /** The nodes of the last tree, by their ids (`"n0"`, `"n1"`…), to act on without sending the text. */
+    private val noeuds = LinkedHashMap<String, AccessibilityNodeInfo>()
 
-    /** One capture per second at most: a second capture sooner is refused (`capture_trop_rapide`). */
-    private class CaptureThrottle(private val now: () -> Long) {
-        private var last = Long.MIN_VALUE
-        fun allow(): Boolean {
-            val t = now()
-            if (t - last < 1000L) return false
-            last = t
-            return true
-        }
-    }
+    /** The last capture: its size and the window class, for « l'écran a changé ». */
+    private class Reference(val w: Int, val h: Int, val classe: String?)
+    private var captureRef: Reference? = null
 
-    /** Runs one command. Throws [ControleError] for a normalised refusal. */
-    suspend fun run(cmd: String, args: JsonObject): JsonElement {
-        // Les réglages et les applis ne passent pas par le service d'accessibilité : ils restent
-        // disponibles même coupé (contrat, « Erreurs normalisées »).
-        val sansService = cmd in COMMANDES_SANS_SERVICE
-        // Sous Android 11 (API 30), le service ne sert ni à la capture ni à l'action IME : refusé.
-        if (!sansService && cmd in ControlRules.COMMANDES_CAPTURE && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            refuser("permission_manquante:capture_ecran_api30")
-        }
-        val service = ControleService.instance
-        if (service == null && cmd in ControlRules.COMMANDES_AVEC_ACCESSIBILITE + ControlRules.COMMANDES_CAPTURE) {
-            refuser("service_desactive")
-        }
-        if (cmd !in COMMANDES_SANS_SERVICE && cmd !in COMMANDES_SANS_VERROU && ecranVerrouille(service)) {
-            refuser("ecran_verrouille")
-        }
-        return when (cmd) {
-            "ecran_capture" -> capture(service!!, args)
-            "arbre" -> arbre(service!!, args)
-            "touche" -> touche(service!!, args)
-            "ouvrir_reglages" -> ouvrirReglages(service ?: refuser("service_desactive"), args)
-            "ouvrir_app" -> ouvrirApp(service ?: refuser("service_desactive"), args)
-            "applis" -> applis(service ?: refuser("service_desactive"))
-            "toucher" -> { verifierEcran(args); toucher(service!!, args) }
-            "glisser" -> glisser(service!!, args)
-            "saisir" -> saisir(service!!, args)
-            "reglage_lire" -> ControleReglages.lire(service ?: refuser("service_desactive"), args)
-            "reglage_ecrire" -> ControleReglages.ecrire(service ?: refuser("service_desactive"), args)
-            else -> refuser("commande_inconnue:$cmd")
-        }
-    }
+    /** One capture every [ControlRules.CAPTURE_INTERVALLE_MS] at most. */
+    private val limiteur = CaptureThrottle { System.currentTimeMillis() }
 
     /** Commands answered even with the accessibility service off (contrat). */
     private val COMMANDES_SANS_SERVICE = setOf("applis", "reglage_lire", "reglage_ecrire")
@@ -81,77 +51,115 @@ object ControleCommands {
     /** Commands answered even with the screen locked (contrat, « ecran_verrouille »). */
     private val COMMANDES_SANS_VERROU = setOf("applis", "reglage_lire", "reglage_ecrire")
 
-    /** The screen is locked: the keyguard is up (the active window's tree would be the lock screen's). */
-    private fun ecranVerrouille(service: ControleService?): Boolean {
-        val contexte = service ?: return false
-        return contexte.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
-    }
-
-    private suspend fun capture(service: ControleService, args: JsonObject): JsonElement {
-        if (!captureThrottle.allow()) throw ControleError("capture_trop_rapide")
-        val cote = (args.int("cote_max") ?: 1280).coerceIn(320, 1920)
-        val qualite = (args.int("qualite") ?: 70).coerceIn(30, 95)
-        val bitmap = takeScreenshotBitmap(service)
-        val (w, h) = scaled(bitmap.width, bitmap.height, cote)
-        val petit = android.graphics.Bitmap.createScaledBitmap(bitmap, w, h, true)
-        val sortie = java.io.ByteArrayOutputStream()
-        petit.compress(android.graphics.Bitmap.CompressFormat.JPEG, qualite, sortie)
-        // Plafond de la trame (contrat, « Trames ») : une capture trop lourde est refusée, pas tronquée.
-        val b64 = android.util.Base64.encodeToString(sortie.toByteArray(), android.util.Base64.NO_WRAP)
-        if (!ControlRules.trameAcceptee(b64.length)) throw ControleError("capture_trop_lourde")
-        captureRef = Dimensions(w, h, bitmap.width, bitmap.height, ControleService.currentWindowClass)
-        return buildJsonObject {
-            put("mime", "image/jpeg")
-            put("largeur", w)
-            put("hauteur", h)
-            put("largeur_ecran", bitmap.width)
-            put("hauteur_ecran", bitmap.height)
-            put("donnees_b64", b64)
+    /** Runs one command. Throws [ControleError] for a normalised refusal. */
+    suspend fun run(context: Context, cmd: String, args: JsonObject): JsonElement = verrou.withLock {
+        // Sous Android 11 (API 30), toute commande d'écran répond service_desactive, comme sans
+        // service : le service ne sert pas (captures, arbre, gestes) avant l'API 30.
+        val sansService = cmd in COMMANDES_SANS_SERVICE
+        if (!sansService && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) refuser("service_desactive")
+        val service = ControleService.instance
+        if (service == null && !sansService) refuser("service_desactive")
+        if (cmd !in COMMANDES_SANS_VERROU && ecranVerrouille(context)) refuser("ecran_verrouille")
+        when (cmd) {
+            "ecran_capture" -> capture(service!!, args)
+            "arbre" -> arbre(service!!, args)
+            "touche" -> touche(service!!, args)
+            "ouvrir_reglages" -> ouvrirReglages(service!!, args)
+            "ouvrir_app" -> ouvrirApp(service!!, args)
+            "applis" -> applis(context)
+            "toucher" -> toucher(service!!, args)
+            "glisser" -> glisser(service!!, args)
+            "saisir" -> saisir(service!!, args)
+            "reglage_lire" -> ControleReglages.lire(context, args)
+            "reglage_ecrire" -> ControleReglages.ecrire(context, args)
+            else -> refuser("commande_inconnue:$cmd")
         }
     }
 
-    /** Dimensions of the last capture and of the real screen (for « écran changé » and the scale). */
-    private data class Dimensions(val w: Int, val h: Int, val ecranW: Int, val ecranH: Int, val classe: String?)
-    private var captureRef: Dimensions? = null
+    /** The screen is locked: the keyguard is up (the active window's tree would be the lock screen's). */
+    private fun ecranVerrouille(context: Context): Boolean =
+        context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
 
-    /** Android 11 (API 30) screenshot: needs the service's canTakeScreenshot. Other versions: refused. */
+    private suspend fun capture(service: ControleService, args: JsonObject): JsonElement {
+        if (!limiteur.tryCapture()) refuser("capture_trop_rapide")
+        val coteMax = ControlRules.entier(args, "cote_max", 1280, 320, 1920)
+        val qualiteDepart = ControlRules.entier(args, "qualite", 70, 30, 95)
+        val bitmap = takeScreenshotBitmap(service)
+        val image = encoder(bitmap, coteMax, qualiteDepart) ?: refuser("capture_trop_lourde")
+        captureRef = Reference(bitmap.width, bitmap.height, ControleService.currentWindowClass)
+        bitmap.recycle()
+        return buildJsonObject {
+            put("mime", "image/jpeg")
+            put("largeur", image.w)
+            put("hauteur", image.h)
+            put("largeur_ecran", bitmap.width)
+            put("hauteur_ecran", bitmap.height)
+            put("donnees_b64", image.b64)
+        }
+    }
+
+    /** A JPEG of the capture under the frame limit: the quality goes down first, then the size; null if nothing passes. */
+    private class Image(val b64: String, val w: Int, val h: Int)
+
+    private fun encoder(bitmap: android.graphics.Bitmap, coteMax: Int, qualiteDepart: Int): Image? {
+        var cote = coteMax
+        var qualite = qualiteDepart
+        while (cote >= 1) {
+            val (w, h) = ControlRules.scaledSize(bitmap.width, bitmap.height, cote)
+            val petit = android.graphics.Bitmap.createScaledBitmap(bitmap, w, h, true)
+            val sortie = java.io.ByteArrayOutputStream()
+            petit.compress(android.graphics.Bitmap.CompressFormat.JPEG, qualite, sortie)
+            if (petit !== bitmap) petit.recycle()
+            val b64 = android.util.Base64.encodeToString(sortie.toByteArray(), android.util.Base64.NO_WRAP)
+            if (b64.length <= TRAME_CAPTURE_MAX_CHARS) return Image(b64, w, h)
+            if (qualite - 10 >= QUALITE_MIN) {
+                qualite -= 10
+            } else {
+                cote = (cote * 0.75).toInt()
+                qualite = qualiteDepart
+            }
+        }
+        return null
+    }
+
+    /**
+     * Screenshot (API 30+, `takeScreenshot` with the service's canTakeScreenshot). The callback runs
+     * on [mainExecutor]: a single thread, shared by the captures. The interval error of Android is
+     * `capture_trop_rapide`; the other failures are normalised as `capture_echec (code n)`.
+     */
     @android.annotation.SuppressLint("NewApi")
-    private suspend fun takeScreenshotBitmap(service: ControleService): android.graphics.Bitmap {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ControleError("permission_manquante:capture_ecran_api30")
-        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+    private suspend fun takeScreenshotBitmap(service: ControleService): android.graphics.Bitmap =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             service.takeScreenshot(
                 android.view.Display.DEFAULT_DISPLAY,
-                java.util.concurrent.Executors.newSingleThreadExecutor(),
+                service.mainExecutor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         val hw = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                         result.hardwareBuffer.close()
                         if (hw == null) {
-                            cont.resumeWith(Result.failure(ControleError("capture_echec")))
+                            cont.resumeWith(Result.failure(ControleError("capture_echec (code 0)")))
                         } else {
                             cont.resumeWith(Result.success(hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)))
                         }
                     }
+
                     override fun onFailure(errorCode: Int) {
-                        cont.resumeWith(Result.failure(ControleError("capture_echec:$errorCode")))
+                        val erreur = if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+                            ControleError("capture_trop_rapide")
+                        } else {
+                            ControleError("capture_echec (code $errorCode)")
+                        }
+                        cont.resumeWith(Result.failure(erreur))
                     }
                 },
             )
         }
-    }
-
-    private fun scaled(w: Int, h: Int, cote: Int): Pair<Int, Int> {
-        val plus = maxOf(w, h)
-        if (plus <= cote) return w to h
-        val f = cote.toDouble() / plus
-        return (w * f).toInt().coerceAtLeast(1) to (h * f).toInt().coerceAtLeast(1)
-    }
 
     private fun arbre(service: ControleService, args: JsonObject): JsonElement {
-        val root = service.rootInActiveWindow ?: throw ControleError("ecran_verrouille")
+        val root = service.rootInActiveWindow ?: refuser("aucune fenetre active")
         noeuds.clear()
-        nextId = 0
-        val max = (args.int("max_noeuds") ?: 400).coerceIn(1, 2000)
+        val max = ControlRules.entier(args, "max_noeuds", 400, 1, 2000)
         val liste = buildJsonArray {
             parcourir(root, max) { id, n ->
                 add(buildJsonObject {
@@ -160,39 +168,52 @@ object ControleCommands {
                     put("texte", n.text?.toString().orEmpty())
                     put("desc", n.contentDescription?.toString().orEmpty())
                     put("ressource", n.viewIdResourceName.orEmpty())
+                    put("bornes", bornes(n))
                     put("cliquable", n.isClickable)
                     put("editable", n.isEditable)
                     put("defilable", n.isScrollable)
+                    if (n.isCheckable) put("coche", n.isChecked)
+                    put("focus", n.isFocused)
                 })
             }
         }
         return buildJsonObject {
+            put("paquet", root.packageName?.toString().orEmpty())
             put("noeuds", liste)
         }
     }
 
+    /** The bounds of a node on the real screen, as `[gauche, haut, droite, bas]`. */
+    private fun bornes(n: AccessibilityNodeInfo): JsonArray {
+        val r = android.graphics.Rect()
+        n.getBoundsInScreen(r)
+        return JsonArray(listOf(r.left, r.top, r.right, r.bottom).map { JsonPrimitive(it) })
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private fun touche(service: ControleService, args: JsonObject): JsonElement {
+        // Entrée du clavier : l'action « IME entrée » du champ qui a le focus (API 30).
+        if (args.string("nom") == "entree") {
+            val champ = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: refuser("pas_de_champ")
+            if (!entreeClavier(champ)) refuser("action_refusee")
+            return buildJsonObject { put("ok", true) }
+        }
         val action = when (args.string("nom")) {
             "retour" -> AccessibilityService.GLOBAL_ACTION_BACK
             "accueil" -> AccessibilityService.GLOBAL_ACTION_HOME
             "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
             "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
             "reglages_rapides" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
-            "verrouiller" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN else null
-            "entree" -> {
-                // Entrée du clavier : l'action « IME entrée » du champ qui a le focus (API 30).
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) refuser("permission_manquante:api30")
-                val champ = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: refuser("pas_de_champ")
-                if (!champ.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
-                    refuser("action_refusee")
-                }
-                return buildJsonObject { put("ok", true) }
-            }
+            "verrouiller" -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
             else -> null
         } ?: refuser("touche_inconnue")
         if (!service.performGlobalAction(action)) refuser("action_refusee")
         return buildJsonObject { put("ok", true) }
     }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun entreeClavier(champ: AccessibilityNodeInfo): Boolean =
+        champ.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
 
     private fun ouvrirReglages(service: ControleService, args: JsonObject): JsonElement {
         val action = when (args.string("page")) {
@@ -208,22 +229,22 @@ object ControleCommands {
             "general" -> Settings.ACTION_SETTINGS
             "panneau_internet" -> Settings.Panel.ACTION_INTERNET_CONNECTIVITY
             "panneau_volume" -> Settings.Panel.ACTION_VOLUME
-            else -> throw ControleError("page_inconnue")
+            else -> refuser("page_inconnue")
         }
         service.startActivity(android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         return buildJsonObject { put("ok", true) }
     }
 
     private fun ouvrirApp(service: ControleService, args: JsonObject): JsonElement {
-        val paquet = args.string("paquet") ?: throw ControleError("paquet_absent")
+        val paquet = args.string("paquet") ?: refuser("paquet_absent")
         val intent = service.packageManager.getLaunchIntentForPackage(paquet)
-            ?: throw ControleError("appli_introuvable")
+            ?: refuser("appli_introuvable")
         service.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         return buildJsonObject { put("ok", true) }
     }
 
-    private fun applis(service: ControleService): JsonElement {
-        val lancables = service.packageManager.queryIntentActivities(
+    private fun applis(context: Context): JsonElement {
+        val lancables = context.packageManager.queryIntentActivities(
             android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),
             0,
         )
@@ -232,41 +253,71 @@ object ControleCommands {
                 lancables.forEach { info ->
                     add(buildJsonObject {
                         put("paquet", info.activityInfo.packageName)
-                        put("nom", info.loadLabel(service.packageManager).toString())
+                        put("nom", info.loadLabel(context.packageManager).toString())
                     })
                 }
             }
         }
     }
 
-    /** A tap at (x, y) of the real screen, or on a node of the last tree. The screen must not have changed. */
+    /**
+     * Toucher. Avec `noeud` : l'action du nœud (`ACTION_CLICK`, ou `ACTION_LONG_CLICK` si `long`) s'il
+     * est cliquable, sinon un geste au centre de ses bornes. Sans nœud : un geste en (x, y), long
+     * (800 ms) ou bref. Un nœud cliquable qui refuse l'action répond `action_refusee`.
+     */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private suspend fun toucher(service: ControleService, args: JsonObject): JsonElement {
-        val (x, y) = pointOf(args)
-        geste(service, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 50L)
+        val long = args.booleen("long") ?: false
+        val id = args.string("noeud")
+        if (id != null) {
+            val noeud = noeuds[id] ?: refuser("noeud_inconnu")
+            if (noeud.isClickable) {
+                val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+                if (!noeud.performAction(action)) refuser("action_refusee")
+                return buildJsonObject { put("ok", true) }
+            }
+            val r = android.graphics.Rect()
+            noeud.getBoundsInScreen(r)
+            geste(service, Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, if (long) DUREE_LONG_MS else DUREE_BREF_MS)
+            return buildJsonObject { put("ok", true) }
+        }
+        verifierEcran(args)
+        val x = args.int("x") ?: refuser("argument_absent:x")
+        val y = args.int("y") ?: refuser("argument_absent:y")
+        geste(service, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, if (long) DUREE_LONG_MS else DUREE_BREF_MS)
         return buildJsonObject { put("ok", true) }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private suspend fun glisser(service: ControleService, args: JsonObject): JsonElement {
-        val x1 = args.int("x1") ?: throw ControleError("argument_absent:x1")
-        val y1 = args.int("y1") ?: throw ControleError("argument_absent:y1")
-        val x2 = args.int("x2") ?: throw ControleError("argument_absent:x2")
-        val y2 = args.int("y2") ?: throw ControleError("argument_absent:y2")
-        val duree = (args.int("duree_ms") ?: 300).coerceIn(50, 2000).toLong()
+        val x1 = args.int("x1") ?: refuser("argument_absent:x1")
+        val y1 = args.int("y1") ?: refuser("argument_absent:y1")
+        val x2 = args.int("x2") ?: refuser("argument_absent:x2")
+        val y2 = args.int("y2") ?: refuser("argument_absent:y2")
+        val duree = ControlRules.entier(args, "duree_ms", 300, 50, 2000).toLong()
         verifierEcran(args)
         val chemin = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
         geste(service, chemin, duree)
         return buildJsonObject { put("ok", true) }
     }
 
-    /** Puts text in the focused field (or the node's), at most 500 characters. Only the length is logged. */
+    /**
+     * Met du texte dans le champ d'un nœud (ou du focus), 500 caractères au plus. `remplacer` vaut
+     * true par défaut ; à false, le texte s'ajoute à la suite. Un champ de mot de passe ne reçoit
+     * que le remplacement, jamais un ajout. Seule la longueur est journalisée.
+     */
     private fun saisir(service: ControleService, args: JsonObject): JsonElement {
         val texte = args.string("texte") ?: refuser("argument_absent:texte")
-        if (!ControlRules.trameAcceptee(texte.length) || texte.length > 500) refuser("texte_trop_long")
-        val noeud = args.int("noeud")?.let { noeuds[it] } ?: service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (noeud == null) refuser("pas_de_champ")
-        // Un champ de mot de passe ne reçoit jamais de texte par ce chemin (contrat : pas de saisie en mot de passe).
-        if (noeud.isPassword) refuser("champ_protege")
-        val remplacer = args["remplacer"]?.let { (it as? JsonPrimitive)?.content == "true" } ?: false
+        if (texte.length > SAISIE_MAX_CHARS) refuser("texte_trop_long")
+        val remplacer = args.booleen("remplacer") ?: true
+        val id = args.string("noeud")
+        val noeud = if (id != null) {
+            noeuds[id] ?: refuser("noeud_inconnu")
+        } else {
+            service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } ?: refuser("pas_de_champ")
+        if (!noeud.isEditable) refuser("aucun champ de saisie")
+        if (noeud.isPassword && !remplacer) refuser("champ_protege")
         val valeur = if (remplacer) texte else (noeud.text?.toString().orEmpty() + texte)
         val ok = noeud.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valeur)
@@ -275,34 +326,30 @@ object ControleCommands {
         return buildJsonObject { put("ok", true); put("longueur", texte.length) }
     }
 
-    /** Refuses the gesture if the screen changed since the last capture (contrat, « ecran_change »). */
+    /**
+     * Refuse le geste aux coordonnées si l'écran a changé depuis la dernière capture (contrat,
+     * « ecran_change ») : la taille envoyée avec le geste, la classe de la fenêtre active. Rien à
+     * comparer (pas de capture, pas de taille) : le geste passe.
+     */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private fun verifierEcran(args: JsonObject) {
+        val taille = args["taille_ecran"]
+        val (w, h) = tailleEcran()
+        if (ControlRules.screenChanged(taille, w, h)) refuser(ControlRules.ERREUR_ECRAN_CHANGE)
         val ref = captureRef ?: return
-        val taille = args["taille_ecran"] as? kotlinx.serialization.json.JsonArray ?: return
-        val l = (taille.getOrNull(0) as? JsonPrimitive)?.content?.toIntOrNull() ?: return
-        val h = (taille.getOrNull(1) as? JsonPrimitive)?.content?.toIntOrNull() ?: return
         val classe = ControleService.currentWindowClass
-        if (ControlRules.screenChanged(
-                lastClass = ref.classe,
-                currentClass = classe,
-                lastSize = ref.ecranW to ref.ecranH,
-                currentSize = l to h,
-            )
-        ) {
-            throw ControleError("ecran_change")
+        if (ref.classe != null && classe != null && ref.classe != classe) {
+            refuser(ControlRules.ERREUR_ECRAN_CHANGE)
         }
     }
 
-    private fun pointOf(args: JsonObject): Pair<Int, Int> {
-        args.int("noeud")?.let { id ->
-            val n = noeuds[id] ?: throw ControleError("noeud_inconnu")
-            val r = android.graphics.Rect()
-            n.getBoundsInScreen(r)
-            return r.centerX() to r.centerY()
-        }
-        val x = args.int("x") ?: throw ControleError("argument_absent:x")
-        val y = args.int("y") ?: throw ControleError("argument_absent:y")
-        return x to y
+    /** The size in pixels of the real screen, from the window manager's bounds (API 30+). */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private fun tailleEcran(): Pair<Int, Int> {
+        val manager = ControleService.instance?.getSystemService(android.view.WindowManager::class.java)
+            ?: refuser("service_desactive")
+        val bornes = manager.currentWindowMetrics.bounds
+        return bornes.width() to bornes.height()
     }
 
     /** Dispatches one stroke; a refused dispatch becomes `action_refusee`. */
@@ -315,62 +362,68 @@ object ControleCommands {
             }, null)
             if (!ok) cont.resumeWith(Result.success(false))
         }
-        if (!reussi) throw ControleError("action_refusee")
+        if (!reussi) refuser("action_refusee")
     }
 
     /** Walks the tree breadth-first, numbering the nodes it keeps (at most [max]). */
-    private fun parcourir(root: AccessibilityNodeInfo, max: Int, visit: (Int, AccessibilityNodeInfo) -> Unit) {
+    private fun parcourir(root: AccessibilityNodeInfo, max: Int, visit: (String, AccessibilityNodeInfo) -> Unit) {
         val file = ArrayDeque<AccessibilityNodeInfo>()
         file.add(root)
         while (file.isNotEmpty() && noeuds.size < max) {
             val n = file.removeFirst()
-            val id = nextId++
+            val id = "n${noeuds.size}"
             noeuds[id] = n
             visit(id, n)
             for (i in 0 until n.childCount) n.getChild(i)?.let { file.add(it) }
         }
     }
+
+    private const val TRAME_CAPTURE_MAX_CHARS = 900_000
+    private const val QUALITE_MIN = 30
+    private const val SAISIE_MAX_CHARS = 500
+    private const val DUREE_BREF_MS = 50L
+    private const val DUREE_LONG_MS = 800L
 }
 
 /** Les réglages système (contrat, « Commandes » : `reglage_lire`, `reglage_ecrire`), à part pour borner l'objet des commandes. */
 object ControleReglages {
+
     /** Lit un réglage système, sécurisé ou global (contrat : `espace` ∈ system, secure, global). */
-    fun lire(service: ControleService, args: JsonObject): JsonElement {
-        val espace = args.string("espace") ?: throw ControleError("argument_absent:espace")
-        val cle = args.string("cle") ?: throw ControleError("argument_absent:cle")
-        if (!ControlRules.reglageAutorise(cle)) throw ControleError(ControlRules.ERREUR_RACINE)
-        val resolver = service.contentResolver
-        val valeur = when (espace) {
-            "system" -> Settings.System.getString(resolver, cle)
-            "secure" -> Settings.Secure.getString(resolver, cle)
-            "global" -> Settings.Global.getString(resolver, cle)
-            else -> throw ControleError("espace_inconnu")
+    fun lire(context: Context, args: JsonObject): JsonElement {
+        val espace = args.string("espace") ?: refuser("argument_absent:espace")
+        val cle = args.string("cle") ?: refuser("argument_absent:cle")
+        if (cle in ControlRules.NON_PERMIS_SANS_ROOT) refuser(ControlRules.ERREUR_RACINE)
+        val resolver = context.contentResolver
+        val valeur = try {
+            when (espace) {
+                "system" -> Settings.System.getString(resolver, cle)
+                "secure" -> Settings.Secure.getString(resolver, cle)
+                "global" -> Settings.Global.getString(resolver, cle)
+                else -> refuser("espace_inconnu")
+            }
+        } catch (e: SecurityException) {
+            throw ControleError(ControlRules.ERREUR_RACINE, e)
         }
-        return buildJsonObject { put("valeur", valeur) }
+        return buildJsonObject { put("espace", espace); put("cle", cle); put("valeur", valeur) }
     }
 
     /**
-     * Écrit un réglage (contrat, « Types des valeurs ») : luminosité, veille, bascules, lampe, volume.
-     * Chaque écriture demande sa permission Android ; une absente est `permission_manquante:<nom>`.
+     * Écrit un réglage (contrat, « Types des valeurs ») : `nom` et `valeur`. Chaque écriture demande
+     * sa permission Android ; une absente est `permission_manquante:<nom>`. Luminosité 0..255, veille
+     * 15..1800 s, volume 0..100 %. La lampe est la première caméra qui a un flash.
      */
-    fun ecrire(service: ControleService, args: JsonObject): JsonElement {
+    fun ecrire(context: Context, args: JsonObject): JsonElement {
         val nom = args.string("nom") ?: refuser("argument_absent:nom")
-        if (!ControlRules.reglageAutorise(nom)) refuser(ControlRules.ERREUR_RACINE)
+        if (nom in ControlRules.NON_PERMIS_SANS_ROOT) refuser(ControlRules.ERREUR_RACINE)
         val valeur = args["valeur"] ?: refuser("argument_absent:valeur")
-        val resolver = service.contentResolver
+        val resolver = context.contentResolver
         fun systeme(cle: String, v: Int) {
-            if (!Settings.System.canWrite(service)) refuser("permission_manquante:WRITE_SETTINGS")
+            if (!Settings.System.canWrite(context)) refuser(ControlRules.permissionManquante("WRITE_SETTINGS"))
             Settings.System.putInt(resolver, cle, v)
         }
         when (nom) {
-            "luminosite" -> {
-                val v = entier(valeur, 0, 255, nom)
-                systeme(Settings.System.SCREEN_BRIGHTNESS, v)
-            }
-            "veille_ecran_s" -> {
-                val v = entier(valeur, 15, 1800, nom)
-                systeme(Settings.System.SCREEN_OFF_TIMEOUT, v * 1000)
-            }
+            "luminosite" -> systeme(Settings.System.SCREEN_BRIGHTNESS, entier(valeur, 0, 255, nom))
+            "veille_ecran_s" -> systeme(Settings.System.SCREEN_OFF_TIMEOUT, entier(valeur, 15, 1800, nom) * 1000)
             "luminosite_auto" -> systeme(
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                 if (booleen(valeur, nom)) {
@@ -381,10 +434,10 @@ object ControleReglages {
             )
             "rotation_auto" -> systeme(Settings.System.ACCELEROMETER_ROTATION, if (booleen(valeur, nom)) 1 else 0)
             "ne_pas_deranger" -> {
-                val manager = service.getSystemService(android.app.NotificationManager::class.java)
+                val manager = context.getSystemService(android.app.NotificationManager::class.java)
                     ?: refuser("service_desactive")
                 if (!manager.isNotificationPolicyAccessGranted) {
-                    refuser("permission_manquante:ACCESS_NOTIFICATION_POLICY")
+                    refuser(ControlRules.permissionManquante("ACCESS_NOTIFICATION_POLICY"))
                 }
                 val filtre = if (booleen(valeur, nom)) {
                     android.app.NotificationManager.INTERRUPTION_FILTER_NONE
@@ -394,21 +447,22 @@ object ControleReglages {
                 manager.setInterruptionFilter(filtre)
             }
             "lampe" -> {
-                val camera = service.getSystemService(android.hardware.camera2.CameraManager::class.java)
+                val camera = context.getSystemService(android.hardware.camera2.CameraManager::class.java)
                     ?: refuser("service_desactive")
-                val id = camera.cameraIdList.firstOrNull() ?: refuser("lampe_absente")
+                val id = premiereCameraAFlash(camera) ?: refuser("lampe_absente")
                 camera.setTorchMode(id, booleen(valeur, nom))
             }
             "volume" -> {
                 val obj = valeur as? JsonObject ?: refuser("argument_mal_forme:volume")
-                val index = ControlRules.volumeIndex(obj.string("flux") ?: "") ?: refuser("flux_inconnu")
+                val index = ControlRules.fluxVolume(obj.string("flux") ?: "") ?: refuser("flux_inconnu")
                 val niveau = entier(obj["niveau"] ?: refuser("argument_absent:niveau"), 0, 100, "niveau")
-                val audio = service.getSystemService(android.media.AudioManager::class.java)
+                val audio = context.getSystemService(android.media.AudioManager::class.java)
                     ?: refuser("service_desactive")
+                val flux = flux(index)
                 try {
-                    audio.setStreamVolume(index.toStreamType(), niveau * audio.getStreamMaxVolume(index.toStreamType()) / 100, 0)
+                    audio.setStreamVolume(flux, ControlRules.volumeIndex(niveau, audio.getStreamMaxVolume(flux)), 0)
                 } catch (e: SecurityException) {
-                    throw ControleError("permission_manquante:ACCESS_NOTIFICATION_POLICY", e)
+                    throw ControleError(ControlRules.permissionManquante("ACCESS_NOTIFICATION_POLICY"), e)
                 }
             }
             else -> refuser("reglage_inconnu:$nom")
@@ -416,8 +470,15 @@ object ControleReglages {
         return buildJsonObject { put("ok", true) }
     }
 
-    /** Index du contrat (musique, sonnerie, notification, alarme, appel) vers le flux Android. */
-    private fun Int.toStreamType(): Int = when (this) {
+    /** The first camera that has a flash (`FLASH_INFO_AVAILABLE`), or null when there is none. */
+    private fun premiereCameraAFlash(camera: android.hardware.camera2.CameraManager): String? =
+        camera.cameraIdList.firstOrNull { id ->
+            camera.getCameraCharacteristics(id)
+                .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+
+    /** The Android stream of a volume flow index (musique, sonnerie, notification, alarme, appel). */
+    private fun flux(index: Int): Int = when (index) {
         0 -> android.media.AudioManager.STREAM_MUSIC
         1 -> android.media.AudioManager.STREAM_RING
         2 -> android.media.AudioManager.STREAM_NOTIFICATION
@@ -426,23 +487,26 @@ object ControleReglages {
     }
 
     private fun entier(v: JsonElement, min: Int, max: Int, nom: String): Int {
-        val n = (v as? JsonPrimitive)?.content?.toIntOrNull() ?: throw ControleError("argument_mal_forme:$nom")
-        if (n !in min..max) throw ControleError("argument_hors_bornes:$nom")
+        val n = (v as? JsonPrimitive)?.intOrNull ?: refuser("argument_mal_forme:$nom")
+        if (n !in min..max) refuser("argument_hors_bornes:$nom")
         return n
     }
 
-    private fun booleen(v: JsonElement, nom: String): Boolean {
-        val p = v as? JsonPrimitive ?: throw ControleError("argument_mal_forme:$nom")
-        return when (p.content) {
-            "true" -> true
-            "false" -> false
-            else -> throw ControleError("argument_mal_forme:$nom")
-        }
-    }
+    private fun booleen(v: JsonElement, nom: String): Boolean =
+        (v as? JsonPrimitive)?.booleanOrNull ?: refuser("argument_mal_forme:$nom")
 }
+
+/** A boolean argument, or null when absent. Anything but `true` or `false` refuses the command. */
+private fun JsonObject.booleen(cle: String): Boolean? {
+    val element = this[cle] ?: return null
+    return (element as? JsonPrimitive)?.booleanOrNull ?: refuser("argument_mal_forme:$cle")
+}
+
+/** An integer argument, or null when absent or not an integer. */
+private fun JsonObject.int(cle: String): Int? = (this[cle] as? JsonPrimitive)?.intOrNull
 
 /** A normalised refusal of the control, sent back as the `erreur` of the answer. */
 class ControleError(val code: String, cause: Throwable? = null) : RuntimeException(code, cause)
 
 /** Refuse la commande avec son code normalisé (contrat, « Erreurs normalisées »). */
-private fun refuser(code: String): Nothing = throw ControleError(code)
+private fun refuser(code: String): Nothing = refuser(code)

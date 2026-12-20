@@ -45,7 +45,6 @@ class AndroidLocalRelay(
     private val _state = MutableStateFlow<LocalRelayState>(LocalRelayState.Closed)
     override val state: StateFlow<LocalRelayState> = _state.asStateFlow()
     private val demands = PendingDemands(scope)
-    private val controlDemands = PendingDemands(scope)
     override val pending: StateFlow<PendingDemand?> = demands.pending
 
     private val _screenRequest = MutableStateFlow(false)
@@ -85,13 +84,22 @@ class AndroidLocalRelay(
      * Refusing sends nothing to the scheduler's relay and never opens.
      */
     fun answerControl(demandId: String?, minutes: Int, allow: Boolean) {
-        controlDemands.take(demandId)
         NotificationManagerCompat.from(context).cancel(RelaisDemandes.CONTROL_NOTIFICATION_ID)
         if (!allow) {
             if (demandId != null) RelaisDemandes.sendRefusal(refusal, demandId)
             return
         }
-        open(minutes.coerceIn(RelayProtocol.CONTROL_MIN_MINUTES, RelayProtocol.CONTROL_MAX_MINUTES), demandId, controle = true)
+        val granted = minutes.coerceIn(RelayProtocol.CONTROL_MIN_MINUTES, RelayProtocol.CONTROL_MAX_MINUTES)
+        if (_state.value is LocalRelayState.Open) {
+            // Relais déjà ouvert en réseau : le contrôle s'y ajoute, l'échéance est celle du contrôle.
+            controlGranted = true
+            deadlineMs = System.currentTimeMillis() + granted * MINUTE_MS
+            timer?.cancel()
+            startTimer()
+            startService(demandId, controle = true)
+        } else {
+            open(granted, demandId, controle = true)
+        }
     }
 
     /** Opens the relay for [minutes]. A second call while open is a no-op. */
@@ -149,14 +157,6 @@ class AndroidLocalRelay(
     fun offer(demand: PendingDemand, expiresAtMs: Long) {
         demands.offer(demand, expiresAtMs, System.currentTimeMillis())
     }
-
-    /** A control demand from the push, held until the person answers or its échéance passes. */
-    fun offerControl(demand: PendingDemand, expiresAtMs: Long) {
-        controlDemands.offer(demand, expiresAtMs, System.currentTimeMillis())
-    }
-
-    /** The control demand waiting for an answer, or null (its own queue, apart from the network one). */
-    val controlPending: StateFlow<PendingDemand?> get() = controlDemands.pending
 
     override fun requestScreen() {
         _screenRequest.value = true

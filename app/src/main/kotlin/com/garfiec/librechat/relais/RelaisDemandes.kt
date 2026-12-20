@@ -118,7 +118,7 @@ object RelaisDemandes {
             .setContentTitle("Relais réseau local")
             .setContentText("Eva demande l'accès à ton réseau local : ${demand.motif}")
             .setStyle(NotificationCompat.BigTextStyle().bigText("Eva demande l'accès à ton réseau local : ${demand.motif}"))
-            .setSubText("${demand.demandeur} · ${demand.minutes} min")
+            .setSubText("${demand.minutes} min")
             .setAutoCancel(true)
             .setContentIntent(openIntent(context))
             .setTimeoutAfter(max(expiresAtMs - System.currentTimeMillis(), 1L))
@@ -157,7 +157,6 @@ object RelaisDemandes {
      */
     fun onControlDemand(
         context: Context,
-        relay: AndroidLocalRelay,
         demand: ControlDemand,
         expiresAtMs: Long,
     ) {
@@ -165,7 +164,6 @@ object RelaisDemandes {
             Logger.w { "Relay: control demand expired before it was shown" }
             return
         }
-        relay.offerControl(PendingDemand(demand.id, demand.motif, demand.minutes, demand.demandeur), expiresAtMs)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -178,13 +176,14 @@ object RelaisDemandes {
                 NotificationChannel(CONTROL_CHANNEL, "Contrôle du téléphone", NotificationManager.IMPORTANCE_HIGH),
             )
         }
-        val text = "Eva demande à prendre la main sur ton téléphone : ${demand.motif}"
+        val service = if (ControleService.instance == null) " (service d'accessibilité à activer)" else ""
+        val text = "Eva demande à prendre la main sur ton téléphone : ${demand.motif}$service"
         val notification = NotificationCompat.Builder(context, CONTROL_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Contrôle du téléphone")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSubText("${demand.demandeur} · ${demand.minutes} min")
+            .setSubText("${demand.minutes} min")
             .setAutoCancel(true)
             .setContentIntent(openIntent(context))
             .setTimeoutAfter(max(expiresAtMs - System.currentTimeMillis(), 1L))
