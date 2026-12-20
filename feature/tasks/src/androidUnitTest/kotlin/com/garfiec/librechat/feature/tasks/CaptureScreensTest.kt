@@ -115,6 +115,10 @@ class CaptureScreensTest {
     @Test
     fun chatRefused() = capture("chat-refused", dark = true) { ChatScreen(REFUSED) }
 
+    /** The composer with the keyboard asked for: the caret sits in the box (the IME is not drawn). */
+    @Test
+    fun chatFocused() = capture("chat-focused", dark = false) { ChatScreen(EMPTY, autoFocus = true) }
+
     @Test
     fun tasksLight() = capture("tasks-light", dark = false) { TasksList() }
 
@@ -134,7 +138,7 @@ class CaptureScreensTest {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatScreen(state: MissionChatUiState) {
+private fun ChatScreen(state: MissionChatUiState, autoFocus: Boolean = false) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -185,6 +189,7 @@ private fun ChatScreen(state: MissionChatUiState) {
                     onSendSentence = {},
                     onSpeechEnd = {},
                     onHandsFreeOff = {},
+                    autoFocus = autoFocus,
                 )
             }
         },

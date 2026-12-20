@@ -43,12 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.garfiec.librechat.core.data.engine.SHELL_CONNECTOR
@@ -144,8 +147,21 @@ internal fun MissionChatInput(
     onHandsFreeOff: () -> Unit,
     /** A tap on the pause line asks the scheduler again whether the conversation still waits. */
     onRecheckPause: () -> Unit = {},
+    /** Asks for the keyboard on the composer when it first appears (once per entry, see the screen). */
+    autoFocus: Boolean = false,
+    onFocus: () -> Unit = {},
 ) {
     var picker by remember { mutableStateOf(Picker.NONE) }
+    val focus = remember { FocusRequester() }
+    // The requester is attached only here: asking for focus from the screen would throw when the
+    // question form replaces the composer.
+    val focusRequested by rememberUpdatedState(onFocus)
+    if (autoFocus) {
+        LaunchedEffect(Unit) {
+            focus.requestFocus()
+            focusRequested()
+        }
+    }
     // Null where the platform has nothing to offer (iOS today) — then no menu entry, rather than an
     // entry that does nothing. Called here, unconditionally: they remember launchers.
     val openPhoto = rememberMissionAttachmentPicker(onPick = onAddAttachments)
@@ -250,6 +266,7 @@ internal fun MissionChatInput(
                 onValueChange = onInput,
                 placeholder = stringResource(Res.string.chat_hint),
                 maxLines = MAX_INPUT_LINES,
+                modifier = Modifier.focusRequester(focus).testTag("chat_composer"),
             )
             Row(
                 Modifier.fillMaxWidth(),
