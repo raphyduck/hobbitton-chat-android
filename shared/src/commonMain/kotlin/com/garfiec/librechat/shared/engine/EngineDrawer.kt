@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -150,8 +153,17 @@ internal fun EngineDrawerContent(
     onLoadOlder: () -> Unit = {},
     /** A long press on a title offers to delete the conversation (09/11/2026); null hides it. */
     onDeleteChat: ((EngineChatSummary) -> Unit)? = null,
+    /** False once the drawer is shut or shutting: a search that still holds the focus gives it up. */
+    open: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    // Only the search's own focus is released: when the drawer shuts, the composer may already hold
+    // the focus (a tap on a conversation), and that one must keep it.
+    LaunchedEffect(open, searchFocused) {
+        if (!open && searchFocused) focusManager.clearFocus()
+    }
     Column(modifier = modifier.fillMaxSize().padding(top = 12.dp)) {
         SearchField(
             query = query,
@@ -159,6 +171,7 @@ internal fun EngineDrawerContent(
                 query = it
                 onSearch(it)
             },
+            onFocusChanged = { searchFocused = it },
         )
         Spacer(Modifier.height(6.dp))
         DrawerEntry(
@@ -213,7 +226,7 @@ internal fun EngineDrawerContent(
 
 /** A filter over the titles, local and instant: the list below shrinks as one types. */
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, onFocusChanged: (Boolean) -> Unit) {
     val style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
     BasicTextField(
         value = query,
@@ -222,6 +235,8 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         textStyle = style,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = Modifier
+            .testTag("drawer_search")
+            .onFocusChanged { onFocusChanged(it.isFocused) }
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .background(ChatInputDefaults.containerColor, SearchShape)

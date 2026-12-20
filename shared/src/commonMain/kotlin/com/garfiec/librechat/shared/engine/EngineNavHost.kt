@@ -359,6 +359,7 @@ private fun EngineMainLayout(
                     onSearch = onSearch,
                     onLoadOlder = onLoadOlder,
                     onDeleteChat = deleteChat,
+                    open = drawerState.targetValue == DrawerValue.Open,
                 )
             }
         },

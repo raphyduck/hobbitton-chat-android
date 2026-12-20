@@ -177,6 +177,9 @@ fun MissionChatScreen(
     // La PREMIÈRE reprise est sautée : elle suit l'ouverture, que le ViewModel a déjà servie. Sans
     // ce garde-fou chaque ouverture d'écran paierait deux fois le transcript pour le même résultat.
     var dejaRepris by rememberSaveable { mutableStateOf(false) }
+    // The keyboard comes up on the composer once per entry on the stack: a rotation, a question and
+    // its answer, or going back to an open conversation do not bring it up again.
+    var composerFocused by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.onVisible()
         if (dejaRepris) viewModel.resume() else dejaRepris = true
@@ -339,6 +342,8 @@ fun MissionChatScreen(
                     onSpeechEnd = viewModel::spoken,
                     onHandsFreeOff = { viewModel.setHandsFree(false) },
                     onRecheckPause = viewModel::loadPause,
+                    autoFocus = !composerFocused && !state.handsFree,
+                    onFocus = { composerFocused = true },
                 )
             }
         },
