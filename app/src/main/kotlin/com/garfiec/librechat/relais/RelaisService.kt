@@ -301,7 +301,14 @@ class RelaisService : Service() {
         override fun onMessage(webSocket: WebSocket, text: String) {
             when (val frame = parseServerFrame(text)) {
                 null -> Logger.w { "Relay: unreadable frame dropped" }
-                is ServerFrame.Bienvenue -> Logger.i { "Relay: welcomed, expires ${frame.expireA}, portee ${frame.portee}" }
+                is ServerFrame.Bienvenue -> {
+                    Logger.i { "Relay: welcomed, expires ${frame.expireA}, portee ${frame.portee}" }
+                    // Contrôle demandé, mais le serveur ne l'accorde pas : on le dit, on ne ferme rien (protocole 2).
+                    if (controle && frame.portee != RelayProtocol.PORTEE_CONTROLE) {
+                        Logger.w { "Relay: control not granted by the server (portee ${frame.portee})" }
+                        notifyControleRefuse()
+                    }
+                }
                 is ServerFrame.Cmd -> scope.launch { answer(webSocket, frame) }
                 is ServerFrame.TcpClose -> flows.close(frame.flux)
                 is ServerFrame.Pause -> flows.pauseByServer(frame.flux, true)
@@ -423,6 +430,13 @@ class RelaisService : Service() {
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
             PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
+        // Service d'accessibilité coupé : un tap ouvre ses réglages pour le rallumer (contrat, « Erreurs »).
+        val accessibilite = PendingIntent.getActivity(
+            this,
+            ACCESSIBILITE_REQUEST,
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val stop = PendingIntent.getService(
             this,
             STOP_REQUEST,
@@ -433,7 +447,12 @@ class RelaisService : Service() {
         val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
         val text = if (deadlineMs > 0) "Ouvert sur $where, encore $minutes min" else "Ouverture en cours"
         val title = if (controle) "Contrôle du téléphone" else "Relais réseau local"
-        val controlText = if (controle) "Eva a la main sur ton écran, encore $minutes min : Arrêter reprend la main" else text
+        val accessibiliteCoupee = controle && ControleService.instance == null
+        val controlText = when {
+            !controle -> text
+            accessibiliteCoupee -> "Service d'accessibilité coupé : touche pour l'activer, Arrêter reprend la main"
+            else -> "Eva a la main sur ton écran, encore $minutes min : Arrêter reprend la main"
+        }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle(title)
@@ -442,9 +461,24 @@ class RelaisService : Service() {
             .setOngoing(true)
             // Mise à jour de la notification (minutes, dernière action) : pas de son ni de vibration à chaque fois (point 3).
             .setOnlyAlertOnce(true)
-            .setContentIntent(open)
+            .setContentIntent(if (accessibiliteCoupee) accessibilite else open)
             .addAction(0, "Arrêter", stop)
             .build()
+    }
+
+    /** Posts the « contrôle non accordé » notice when the server granted only the network scope. */
+    private fun notifyControleRefuse() {
+        getSystemService(NotificationManager::class.java)?.notify(
+            NOTIFICATION_ID,
+            NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle("Contrôle du téléphone")
+                .setContentText("Contrôle non accordé par le serveur : seul le relais réseau reste ouvert")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build(),
+        )
+        controle = false
     }
 
     companion object {
@@ -456,6 +490,7 @@ class RelaisService : Service() {
         private const val CHANNEL = "relais_lan_ouvert"
         private const val NOTIFICATION_ID = 4121
         private const val STOP_REQUEST = 3
+        private const val ACCESSIBILITE_REQUEST = 7
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
     }
