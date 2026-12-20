@@ -6,13 +6,18 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -60,6 +65,28 @@ class DrawerSearchFocusTest {
         rule.onNodeWithTag("drawer_search").assertIsNotFocused()
     }
 
+    /**
+     * The race: the drawer gives up its search focus as it shuts, and the composer asks for the
+     * keyboard in the same moment, once the pick is made. The composer's request must win.
+     */
+    @Test
+    fun composerTakesFocusAfterSearchAndPick() {
+        rule.setContent {
+            LibreChatTheme(darkTheme = false) {
+                Surface(Modifier.fillMaxSize()) { DrawerAndStandInComposer() }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("drawer_search").performClick()
+        rule.onNodeWithTag("drawer_search").performTextInput("Devis")
+        rule.onNodeWithTag("drawer_search").assertIsFocused()
+
+        rule.onNodeWithText("Devis assurance Matmut").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("stand_in_composer").assertIsFocused()
+        rule.onNodeWithTag("drawer_search").assertIsNotFocused()
+    }
+
     @Test
     fun searchLosesFocusWhenDrawerShutByGesture() {
         var openState: MutableState<Boolean>? = null
@@ -77,6 +104,47 @@ class DrawerSearchFocusTest {
         rule.runOnIdle { openState!!.value = false }
         rule.waitForIdle()
         rule.onNodeWithTag("drawer_search").assertIsNotFocused()
+    }
+}
+
+/** The drawer beside a stand-in for the composer: it asks for focus once, after a pick. */
+@Composable
+private fun DrawerAndStandInComposer() {
+    val open = remember { mutableStateOf(true) }
+    val picked = remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(picked.value) {
+        if (picked.value) focus.requestFocus()
+    }
+    val drawerState = rememberDrawerState(DrawerValue.Open)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                EngineDrawerContent(
+                    state = EngineChatsState(chats = inboxOrder(CHATS)),
+                    activeSessionId = null,
+                    onNewChat = {},
+                    onOpenChat = {
+                        open.value = false
+                        picked.value = true
+                    },
+                    onOpenConversations = {},
+                    onOpenTasks = {},
+                    onOpenSettings = {},
+                    onRetry = {},
+                    open = open.value,
+                )
+            }
+        },
+    ) {
+        Surface(Modifier.fillMaxSize()) {
+            BasicTextField(
+                value = "",
+                onValueChange = {},
+                modifier = Modifier.focusRequester(focus).testTag("stand_in_composer"),
+            )
+        }
     }
 }
 

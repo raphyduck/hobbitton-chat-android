@@ -10,6 +10,7 @@ import com.garfiec.librechat.shared.engine.EngineConversations
 import com.garfiec.librechat.shared.engine.EngineInstructions
 import com.garfiec.librechat.shared.engine.EngineNavigator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** The engine shell's back stack (D-077): the chat is the root, everything else sits over it. */
@@ -122,5 +123,38 @@ class EngineNavigatorTest {
 
         assertEquals(listOf<NavKey>(EngineChat()), subject.backStack.toList())
         assertEquals(false, subject.backLeadsToConversations)
+    }
+
+    @Test
+    fun `a conversation chosen from the drawer asks for the keyboard, a notification does not`() {
+        val subject = navigator(EngineChat())
+
+        subject.openChat("ses_2", "Autre", focusComposer = true)
+        assertEquals(true, (subject.currentRoute as EngineChat).focusComposer)
+
+        subject.openChat("ses_3", "Notifiée")
+        assertEquals(false, (subject.currentRoute as EngineChat).focusComposer)
+    }
+
+    @Test
+    fun `the same conversation already at the root is left as it is, keyboard flag aside`() {
+        val subject = navigator(EngineChat("ses_1", "Bonjour"))
+        val before = subject.currentRoute
+
+        subject.openChat("ses_1", "Bonjour", focusComposer = true)
+
+        assertSame(before, subject.currentRoute)
+        assertEquals(listOf<NavKey>(EngineChat("ses_1", "Bonjour")), subject.backStack.toList())
+    }
+
+    @Test
+    fun `a notification on the open conversation keeps the drawer's keyboard-asking entry`() {
+        val subject = navigator(EngineChat("ses_1", "Bonjour", focusComposer = true))
+        val before = subject.currentRoute
+
+        subject.openChat("ses_1", "Bonjour")
+
+        assertSame(before, subject.currentRoute)
+        assertEquals(true, (subject.currentRoute as EngineChat).focusComposer)
     }
 }
