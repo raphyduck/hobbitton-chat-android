@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.garfiec.librechat.core.data.relais.pickLanWifi
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -30,13 +31,28 @@ class WifiFlowNetwork(private val context: Context) : FlowNetwork {
 
     private fun wifi(): Network {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: throw IOException(NO_WIFI)
-        val active = manager.activeNetwork ?: throw IOException(NO_WIFI)
-        val capabilities = manager.getNetworkCapabilities(active) ?: throw IOException(NO_WIFI)
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) throw IOException(NO_WIFI)
-        return active
+        return manager.lanWifiNetwork() ?: throw IOException(NO_WIFI)
     }
 
     private companion object {
         const val NO_WIFI = "pas de Wi-Fi"
     }
 }
+
+/**
+ * The Wi-Fi network the LAN is reached through: the active network when it is a LAN Wi-Fi, else the
+ * Wi-Fi under a VPN (the tunnel is the active network then). Not required to reach Internet or to be
+ * validated: a LAN without Internet stays usable.
+ */
+@Suppress("DEPRECATION")
+internal fun ConnectivityManager.lanWifiNetwork(): Network? = pickLanWifi(
+    active = activeNetwork,
+    all = allNetworks.toList(),
+    isLanWifi = { network ->
+        val caps = getNetworkCapabilities(network)
+        caps != null &&
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    },
+)
