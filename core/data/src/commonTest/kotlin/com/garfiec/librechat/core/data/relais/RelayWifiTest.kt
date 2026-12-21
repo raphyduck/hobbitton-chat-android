@@ -46,3 +46,32 @@ class RelayWifiTest {
         assertFalse(wifiChanged(null, null, "\"Voisin\"", "11:22:33:44:55:66"))
     }
 }
+
+class PickLanWifiTest {
+
+    private val tunnel = "vpn"
+    private val wifi = "wifi"
+    private val cellular = "4g"
+    private val isLan: (String) -> Boolean = { it == wifi }
+
+    @Test
+    fun `a LAN Wi-Fi active network is the one picked`() {
+        assertEquals(wifi, pickLanWifi(wifi, listOf(tunnel, wifi), isLan))
+    }
+
+    @Test
+    fun `an active tunnel is refused and the Wi-Fi under it is picked`() {
+        assertEquals(wifi, pickLanWifi(tunnel, listOf(tunnel, wifi), isLan))
+    }
+
+    @Test
+    fun `no LAN Wi-Fi gives null`() {
+        assertNull(pickLanWifi(tunnel, listOf(tunnel, cellular), isLan))
+        assertNull(pickLanWifi(null, emptyList(), isLan))
+    }
+
+    @Test
+    fun `no active network picks the first LAN Wi-Fi of the list`() {
+        assertEquals(wifi, pickLanWifi(null, listOf(cellular, wifi), isLan))
+    }
+}
