@@ -68,4 +68,20 @@ class RelayRulesTest {
         assertTrue(hosts.any { it.contentEquals(bytes(192, 168, 1, 254)) })
         assertFalse(hosts.any { it.contentEquals(bytes(192, 168, 1, 0)) })
     }
+
+    @Test
+    fun `a first refusal by the proxy renews the token, a second one closes the relay`() {
+        assertEquals(RefusalAction.RENEW_AND_RETRY, refusalAction(401, alreadyRenewed = false))
+        assertEquals(RefusalAction.RENEW_AND_RETRY, refusalAction(403, alreadyRenewed = false))
+        assertEquals(RefusalAction.CLOSE, refusalAction(401, alreadyRenewed = true))
+        assertEquals(RefusalAction.CLOSE, refusalAction(403, alreadyRenewed = true))
+    }
+
+    @Test
+    fun `no response or another code is no refusal, the loop goes on`() {
+        assertEquals(RefusalAction.NONE, refusalAction(null, alreadyRenewed = false))
+        assertEquals(RefusalAction.NONE, refusalAction(null, alreadyRenewed = true))
+        assertEquals(RefusalAction.NONE, refusalAction(302, alreadyRenewed = false))
+        assertEquals(RefusalAction.NONE, refusalAction(500, alreadyRenewed = true))
+    }
 }

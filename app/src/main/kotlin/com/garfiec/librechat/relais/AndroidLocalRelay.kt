@@ -133,6 +133,8 @@ class AndroidLocalRelay(
         controlGranted = false
         if (_state.value == LocalRelayState.Closed) return
         _state.value = LocalRelayState.Closed
+        // La raison de la fermeture reste affichée (« Dernière action ») : le prochain essai dit ce qui a coupé.
+        scope.launch { settings.setRelayLastAction("fermé : $reason") }
         runCatching { context.stopService(Intent(context, RelaisService::class.java)) }
             .onFailure { Logger.w { "Relay: the service could not be stopped (${it::class.simpleName})" } }
         Logger.i { "Relay: closed ($reason)" }
