@@ -67,8 +67,9 @@ fun EngineLocalNetworkScreen(
     val wifi = rememberWifiPermissionGate()
     // Le relais ouvert par l'« Accepter » de la notification ne passe pas par les boutons de cet écran :
     // la notification ouvre cet écran, qui demande ici les permissions Wi-Fi. Sans effet si tout est accordé.
-    LaunchedEffect(state) {
-        if (state is LocalRelayState.Open) wifi.request {}
+    val isOpen = state is LocalRelayState.Open
+    LaunchedEffect(isOpen) {
+        if (isOpen) wifi.request {}
     }
     EngineLocalNetworkContent(
         state = state,
