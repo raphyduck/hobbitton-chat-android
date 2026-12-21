@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * The commands of the screen control (protocol 2, contrat « Commandes »). Each one is checked here
@@ -46,10 +48,10 @@ object ControleCommands {
     private val limiteur = CaptureThrottle { System.currentTimeMillis() }
 
     /** Commands answered even with the accessibility service off (contrat). */
-    private val COMMANDES_SANS_SERVICE = setOf("applis", "reglage_lire", "reglage_ecrire")
+    private val COMMANDES_SANS_SERVICE = setOf("applis", "reglage_lire", "reglage_ecrire", "etat_appareil")
 
     /** Commands answered even with the screen locked (contrat, « ecran_verrouille »). */
-    private val COMMANDES_SANS_VERROU = setOf("applis", "reglage_lire", "reglage_ecrire")
+    private val COMMANDES_SANS_VERROU = setOf("applis", "reglage_lire", "reglage_ecrire", "etat_appareil")
 
     /** Runs one command. Throws [ControleError] for a normalised refusal. */
     suspend fun run(context: Context, cmd: String, args: JsonObject): JsonElement = verrou.withLock {
@@ -66,7 +68,9 @@ object ControleCommands {
             "touche" -> touche(service!!, args)
             "ouvrir_reglages" -> ouvrirReglages(service!!, args)
             "ouvrir_app" -> ouvrirApp(service!!, args)
-            "applis" -> applis(context)
+            "applis" -> ControleEtat.applis(context)
+            "ouvrir_intention" -> ouvrirIntention(service!!, args)
+            "etat_appareil" -> ControleEtat.etat(context)
             "toucher" -> toucher(service!!, args)
             "glisser" -> glisser(service!!, args)
             "saisir" -> saisir(service!!, args)
@@ -77,7 +81,7 @@ object ControleCommands {
     }
 
     /** The screen is locked: the keyguard is up (the active window's tree would be the lock screen's). */
-    private fun ecranVerrouille(context: Context): Boolean =
+    internal fun ecranVerrouille(context: Context): Boolean =
         context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
@@ -250,21 +254,43 @@ object ControleCommands {
         return buildJsonObject { put("ok", true) }
     }
 
-    private fun applis(context: Context): JsonElement {
-        val lancables = context.packageManager.queryIntentActivities(
-            android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),
-            0,
-        )
-        return buildJsonObject {
-            putJsonArray("applis") {
-                lancables.forEach { info ->
-                    add(buildJsonObject {
-                        put("paquet", info.activityInfo.packageName)
-                        put("nom", info.loadLabel(context.packageManager).toString())
-                    })
-                }
-            }
+    /**
+     * Lance une intention bornée (contrat, `ouvrir_intention`) : action fermée, paquet et activité
+     * validés par [ControlRules.intention]. Pas de `resolveActivity` préalable (visibilité des paquets
+     * d'Android 11) : l'échec de lancement se lit à `startActivity`.
+     */
+    private fun ouvrirIntention(service: ControleService, args: JsonObject): JsonElement {
+        val demande = try {
+            ControlRules.intention(args)
+        } catch (e: IllegalArgumentException) {
+            throw ControleError(e.message ?: "argument_mal_forme", e)
         }
+        val intent = when (demande.action) {
+            "voir" -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(demande.uri))
+            "principal" -> android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+            "reglages_appli" -> android.content.Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${demande.paquet}"),
+            )
+            else -> android.content.Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, demande.paquet)
+        }
+        val paquet = demande.paquet
+        val activite = demande.activite
+        if (paquet != null && activite != null) {
+            intent.setClassName(paquet, activite)
+        } else if (paquet != null) {
+            intent.setPackage(paquet)
+        }
+        try {
+            service.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: android.content.ActivityNotFoundException) {
+            throw ControleError("activite_introuvable", e)
+        } catch (e: SecurityException) {
+            throw ControleError("activite_non_exportee", e)
+        }
+        return buildJsonObject { put("ok", true) }
     }
 
     /**
@@ -420,6 +446,10 @@ object ControleReglages {
      * 15..1800 s, volume 0..100 %. La lampe est la première caméra qui a un flash.
      */
     fun ecrire(context: Context, args: JsonObject): JsonElement {
+        if (args.containsKey("espace")) {
+            if (args.containsKey("nom")) refuser("argument_mal_forme:nom")
+            return ecrireBrut(context, args)
+        }
         val nom = args.string("nom") ?: refuser("argument_absent:nom")
         if (nom in ControlRules.NON_PERMIS_SANS_ROOT) refuser(ControlRules.ERREUR_RACINE)
         val valeur = args["valeur"] ?: refuser("argument_absent:valeur")
@@ -477,6 +507,39 @@ object ControleReglages {
         return buildJsonObject { put("ok", true) }
     }
 
+    /**
+     * L'écriture brute (contrat, `reglage_ecrire` avec `espace`) : une clé de `system` ou `secure`,
+     * valeur chaîne ou nombre. `secure` exige WRITE_SECURE_SETTINGS (accordée une fois par adb). La
+     * valeur n'est jamais renvoyée ni journalisée.
+     */
+    private fun ecrireBrut(context: Context, args: JsonObject): JsonElement {
+        val (espace, cle, valeur) = try {
+            ControlRules.ecritureBrute(args)
+        } catch (e: IllegalArgumentException) {
+            throw ControleError(e.message ?: "argument_mal_forme", e)
+        }
+        val resolver = context.contentResolver
+        try {
+            val ok = if (espace == "system") {
+                if (!Settings.System.canWrite(context)) refuser(ControlRules.permissionManquante("WRITE_SETTINGS"))
+                Settings.System.putString(resolver, cle, valeur)
+            } else {
+                if (context.checkSelfPermission(WRITE_SECURE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    refuser(ControlRules.permissionManquante("WRITE_SECURE_SETTINGS"))
+                }
+                Settings.Secure.putString(resolver, cle, valeur)
+            }
+            if (!ok) refuser("ecriture_refusee")
+        } catch (e: IllegalArgumentException) {
+            throw ControleError("cle_non_permise", e)
+        } catch (e: SecurityException) {
+            throw ControleError(ControlRules.ERREUR_RACINE, e)
+        }
+        return buildJsonObject { put("ok", true); put("espace", espace); put("cle", cle) }
+    }
+
+    private const val WRITE_SECURE = "android.permission.WRITE_SECURE_SETTINGS"
+
     /** The first camera that has a flash (`FLASH_INFO_AVAILABLE`), or null when there is none. */
     private fun premiereCameraAFlash(camera: android.hardware.camera2.CameraManager): String? =
         camera.cameraIdList.firstOrNull { id ->
@@ -530,3 +593,113 @@ class ControleError(val code: String, cause: Throwable? = null) : RuntimeExcepti
 
 /** Refuse la commande avec son code normalisé (contrat, « Erreurs normalisées »). */
 private fun refuser(code: String): Nothing = throw ControleError(code)
+
+/** L'état de l'appareil (`etat_appareil`) : app, batterie, réseau. Lecture seule, rien de sensible. */
+object ControleEtat {
+    /**
+     * L'état de l'appareil (contrat, `etat_appareil`) : l'app (version, service, écran, permissions
+     * d'écriture), la batterie (niveau, charge, source) et le réseau (type, VPN, validé, mesuré). Ni
+     * Wi-Fi détaillé (`wifi_info`), ni adresse, ni identifiant : rien de sensible.
+     */
+    fun etat(context: Context): JsonElement {
+        val paquetInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            paquetInfo.longVersionCode
+        } else {
+            versionCodeAncien(paquetInfo)
+        }
+        val alimentation = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val niveau = alimentation?.let {
+            ControlRules.niveauBatterie(
+                it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1),
+                it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1),
+            )
+        }
+        val source = alimentation?.let {
+            when (it.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0)) {
+                android.os.BatteryManager.BATTERY_PLUGGED_AC -> "secteur"
+                android.os.BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+                android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS -> "sans_fil"
+                0 -> "aucune"
+                else -> null
+            }
+        }
+        val enCharge = alimentation?.let { it.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0 }
+        val reseau = reseauEtat(context)
+        val ecranAllume = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+        val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+        return buildJsonObject {
+            putJsonObject("app") {
+                put("version", paquetInfo.versionName.orEmpty())
+                put("code", code)
+                put("service_controle", ControleService.instance != null)
+                put("ecran_allume", ecranAllume?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("ecran_verrouille", ControleCommands.ecranVerrouille(context))
+                putJsonObject("permissions") {
+                    put("write_settings", Settings.System.canWrite(context))
+                    put("write_secure_settings", context.checkSelfPermission(
+                        "android.permission.WRITE_SECURE_SETTINGS",
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    put("notification_policy", notifications?.isNotificationPolicyAccessGranted ?: false)
+                }
+            }
+            putJsonObject("batterie") {
+                put("niveau", niveau?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("en_charge", enCharge?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("source", source?.let { JsonPrimitive(it) } ?: JsonNull)
+            }
+            put("reseau", reseau)
+        }
+    }
+
+    /**
+     * Le réseau actif (contrat, `etat_appareil`) : sous VPN, le type se lit sur les autres transports.
+     * `type` ∈ wifi, cellulaire, ethernet, aucun, inconnu ; `valide` = NET_CAPABILITY_VALIDATED ;
+     * `mesure` = absence de NOT_METERED.
+     */
+    private fun reseauEtat(context: Context): JsonObject {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val actif = manager?.activeNetwork
+        val capacites = actif?.let { manager.getNetworkCapabilities(it) }
+        if (capacites == null) {
+            return buildJsonObject {
+                put("type", "aucun")
+                put("vpn", false)
+                put("valide", false)
+                put("mesure", JsonNull)
+            }
+        }
+        val type = when {
+            capacites.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            capacites.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellulaire"
+            capacites.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "inconnu"
+        }
+        return buildJsonObject {
+            put("type", type)
+            put("vpn", capacites.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
+            put("valide", capacites.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            put("mesure", !capacites.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun versionCodeAncien(paquetInfo: android.content.pm.PackageInfo): Long = paquetInfo.versionCode.toLong()
+
+    fun applis(context: Context): JsonElement {
+        val lancables = context.packageManager.queryIntentActivities(
+            android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),
+            0,
+        )
+        return buildJsonObject {
+            putJsonArray("applis") {
+                lancables.forEach { info ->
+                    add(buildJsonObject {
+                        put("paquet", info.activityInfo.packageName)
+                        put("nom", info.loadLabel(context.packageManager).toString())
+                    })
+                }
+            }
+        }
+    }
+}
