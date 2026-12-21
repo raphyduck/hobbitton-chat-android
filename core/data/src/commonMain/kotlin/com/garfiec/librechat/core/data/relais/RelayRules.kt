@@ -72,3 +72,17 @@ private const val MINUTE_MS = 60_000L
 private const val UNKNOWN_BSSID = PLACEHOLDER_BSSID
 private const val BSSID_PREFIX = "bssid:"
 private const val SSID_PREFIX = "ssid:"
+
+/** What the relay does after the proxy turned its socket away (401 or 403). */
+enum class RefusalAction { NONE, RENEW_AND_RETRY, CLOSE }
+
+/**
+ * The decision after a refused socket (contrat : le proxy répond 401/403 avant le connecteur, jeton
+ * refusé ou absent). The first refusal since the last open renews the token and retries at once; a
+ * second one closes the relay. Any other outcome (no response, 302, a network error) is no refusal:
+ * the reconnection loop goes on.
+ */
+fun refusalAction(code: Int?, alreadyRenewed: Boolean): RefusalAction = when (code) {
+    401, 403 -> if (alreadyRenewed) RefusalAction.CLOSE else RefusalAction.RENEW_AND_RETRY
+    else -> RefusalAction.NONE
+}

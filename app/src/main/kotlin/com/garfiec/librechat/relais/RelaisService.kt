@@ -19,6 +19,7 @@ import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.ControlRules
+import com.garfiec.librechat.core.data.relais.RefusalAction
 import com.garfiec.librechat.core.data.relais.RelayDeadline
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ServerFrame
@@ -27,6 +28,7 @@ import com.garfiec.librechat.core.data.relais.fermerFrame
 import com.garfiec.librechat.core.data.relais.helloFrame
 import com.garfiec.librechat.core.data.relais.int
 import com.garfiec.librechat.core.data.relais.parseServerFrame
+import com.garfiec.librechat.core.data.relais.refusalAction
 import com.garfiec.librechat.core.data.relais.remainingMinutes
 import com.garfiec.librechat.core.data.relais.repErr
 import com.garfiec.librechat.core.data.relais.repOk
@@ -90,6 +92,13 @@ class RelaisService : Service() {
     /** Whether the relay opened while the phone was on a Wi-Fi network (point 5). */
     private var startedOnWifi = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Le dernier code de refus du proxy (401/403) lu par le Listener, lu par [run] (fil OkHttp -> coroutine). */
+    @Volatile
+    private var lastRefusal: Int? = null
+
+    /** Vrai une fois le jeton renouvelé après un refus, remis à faux à l'ouverture réussie. */
+    private var renewedSinceOpen = false
 
     /** The Wi-Fi network the relay watches (set by [watchNetwork]). */
     private var wifiNetwork: Network? = null
@@ -171,7 +180,8 @@ class RelaisService : Service() {
     private fun startSession() {
         if (session != null) return
         startWifi = relay.currentWifi()
-        startedOnWifi = startWifi.first != null || startWifi.second != null
+        // Le Wi-Fi LAN réel (pas le SSID masqué "<unknown ssid>" qu'Android rend en 4G) : sinon la surveillance s'arme à tort.
+        startedOnWifi = getSystemService(ConnectivityManager::class.java)?.lanWifiNetwork() != null
         ssid = startWifi.first?.removeSurrounding("\"")
         watchNetwork()
         updateNotification()
@@ -241,7 +251,27 @@ class RelaisService : Service() {
         var attempt = 0
         while (true) {
             val opened = connectOnce()
-            if (opened) attempt = 0
+            if (opened) {
+                attempt = 0
+                renewedSinceOpen = false
+            }
+            when (refusalAction(lastRefusal, renewedSinceOpen)) {
+                // Premier refus depuis la dernière ouverture : le jeton est renouvelé, nouvel essai sans attente.
+                RefusalAction.RENEW_AND_RETRY -> {
+                    lastRefusal = null
+                    renewedSinceOpen = true
+                    Logger.i { "Relay: refusé par le proxy, renouvellement du jeton" }
+                    portal.renew()
+                    continue
+                }
+                RefusalAction.CLOSE -> {
+                    val code = lastRefusal
+                    lastRefusal = null
+                    relay.close("refusé par le serveur (HTTP $code)")
+                    return
+                }
+                RefusalAction.NONE -> Unit
+            }
             val wait = RelayDeadline.reconnectWaitMs(attempt, deadlineMs, System.currentTimeMillis())
             if (wait == null) {
                 Logger.i { "Relay: échéance passée, pas de reconnexion" }
@@ -273,8 +303,13 @@ class RelaisService : Service() {
         }
         val wsBase = base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
         val token = portal.bearer()
+        if (token == null) {
+            // Sans jeton, la requête partirait sans en-tête et le proxy la refuserait : on n'ouvre pas, la boucle réessaie.
+            Logger.w { "Relay: pas de jeton du portail, pas d'ouverture" }
+            return false
+        }
         val request = Request.Builder().url(wsBase + RelayProtocol.SOCKET_PATH).apply {
-            if (token != null) header(RelayProtocol.AUTH_HEADER, "Bearer $token")
+            header(RelayProtocol.AUTH_HEADER, "Bearer $token")
         }.build()
         val closed = kotlinx.coroutines.CompletableDeferred<Boolean>()
         socket = client.newWebSocket(request, Listener(closed, hello()))
@@ -315,6 +350,7 @@ class RelaisService : Service() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             Logger.i { "Relay: socket open" }
             opened = true
+            lastRefusal = null
             webSocket.send(hello)
         }
 
@@ -363,13 +399,11 @@ class RelaisService : Service() {
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Logger.w { "Relay: socket failed (${t::class.simpleName})" }
-            flows.closeAll()
-            // 401/403 : le serveur refuse le jeton ou l'accès, la boucle de reconnexion ne doit pas repartir (point 4).
             val code = response?.code
-            if (code == HTTP_UNAUTHORIZED || code == HTTP_FORBIDDEN) {
-                relay.close("refusé par le serveur (HTTP $code)")
-            }
+            Logger.w { "Relay: socket failed (${t::class.simpleName}, HTTP $code, ${t.message})" }
+            flows.closeAll()
+            // 401/403 : le proxy refuse le jeton ou l'accès ; run() renouvelle puis décide de fermer (point 1).
+            if (code == HTTP_UNAUTHORIZED || code == HTTP_FORBIDDEN) lastRefusal = code
             closed.complete(opened)
         }
     }
@@ -466,7 +500,8 @@ class RelaisService : Service() {
         )
         val minutes = if (deadlineMs > 0) remainingMinutes(deadlineMs, System.currentTimeMillis()) else 0
         val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
-        val text = if (deadlineMs > 0) "Ouvert sur $where, encore $minutes min" else "Ouverture en cours"
+        val network = if (startedOnWifi) "sur $where" else "en données mobiles"
+        val text = if (deadlineMs > 0) "Ouvert $network, encore $minutes min" else "Ouverture en cours"
         val title = if (controle || controleRefuse) "Contrôle du téléphone" else "Relais réseau local"
         val accessibiliteCoupee = controle && ControleService.instance == null
         val controlText = when {
