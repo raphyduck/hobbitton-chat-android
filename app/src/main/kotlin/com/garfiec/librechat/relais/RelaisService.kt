@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -89,6 +90,9 @@ class RelaisService : Service() {
     /** Whether the relay opened while the phone was on a Wi-Fi network (point 5). */
     private var startedOnWifi = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** The Wi-Fi network the relay watches (set by [watchNetwork]). */
+    private var wifiNetwork: Network? = null
 
     /** The last command the server sent, shown in the notification. */
     private var lastAction: String? = null
@@ -183,19 +187,27 @@ class RelaisService : Service() {
 
     /**
      * A6: a trusted Wi-Fi that changes or is lost closes the relay (the person is told why by the
-     * closed state). The callback is unregistered in [onDestroy].
+     * closed state). It watches the Wi-Fi network the relay opened on, not the default network: under a
+     * VPN the default network is the tunnel, and its changes say nothing of the Wi-Fi. The callback is
+     * unregistered in [onDestroy].
      */
     private fun watchNetwork() {
+        if (!startedOnWifi) return
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        // Pas d'INTERNET dans la requête : un Wi-Fi local sans Internet reste suivi.
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
         val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                wifiNetwork = network
+            }
+
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                wifiNetwork = network
                 // Le contrôle ne se coupe pas sur un changement de réseau : son échéance tient (protocole 2).
                 if (controle) return
-                // Ouvert sur le Wi-Fi, et le Wi-Fi n'est plus le réseau actif : fermeture (point 5).
-                if (startedOnWifi && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    relay.close("réseau Wi-Fi quitté")
-                    return
-                }
                 val (now, bssid) = relay.currentWifi()
                 if (wifiChanged(startWifi.first, startWifi.second, now, bssid)) {
                     relay.close("réseau Wi-Fi changé")
@@ -203,12 +215,13 @@ class RelaisService : Service() {
             }
 
             override fun onLost(network: Network) {
-                // Le relais ne se ferme pas seulement sur un Wi-Fi de confiance : toute perte le ferme (point 5).
-                if (controle) return
-                relay.close("réseau perdu")
+                // Seul le Wi-Fi sur lequel le relais s'est ouvert ferme le relais ; un VPN qui tombe n'y touche pas.
+                if (controle || network != wifiNetwork) return
+                wifiNetwork = null
+                relay.close("réseau Wi-Fi quitté")
             }
         }
-        manager.registerDefaultNetworkCallback(callback)
+        manager.registerNetworkCallback(request, callback)
         networkCallback = callback
     }
 
