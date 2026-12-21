@@ -235,6 +235,7 @@ class ControlRulesTest {
         assertEquals("argument_mal_forme:activite", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("principal"), "activite" to JsonPrimitive("com.a.B"))) })
         assertEquals("action_inconnue", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("shell"))) })
         assertEquals("argument_absent:paquet", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("reglages_appli"))) })
+        assertEquals("argument_absent:paquet", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("principal"))) })
     }
 
     @Test

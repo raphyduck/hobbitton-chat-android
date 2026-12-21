@@ -187,7 +187,7 @@ object ControlRules {
         } else if (uri != null) {
             refus("argument_mal_forme:uri")
         }
-        if ((action == "reglages_appli" || action == "notifications_appli") && paquet == null) {
+        if ((action == "principal" || action == "reglages_appli" || action == "notifications_appli") && paquet == null) {
             refus("argument_absent:paquet")
         }
         return IntentionDemandee(action, uri, paquet, activite)

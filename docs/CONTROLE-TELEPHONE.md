@@ -47,7 +47,7 @@ partout où le téléphone a du réseau, VPN compris.
   d'écouteurs de notifications (`cle_interdite`), les réglages sans root. Renvoie `{ok, espace, cle}`.
   L'ancienne forme `{nom, valeur}` ne change pas.
 - `ouvrir_intention` `{action: voir|principal|reglages_appli|notifications_appli, uri?, paquet?, activite?}` :
-  lance une page précise d'une application ou une page de réglages. `voir` exige une `uri` (schémas
+  lance une page précise d'une application ou une page de réglages. `principal`, `reglages_appli` et `notifications_appli` exigent `paquet` (sans lui, `argument_absent:paquet`). `voir` exige une `uri` (schémas
   `file`, `content`, `intent`, `tel`, `sms`… refusés). Exige le service d'accessibilité et l'écran
   déverrouillé. Renvoie `{ok: true}`.
 - `etat_appareil` `{}` : `app` (version, code, service, écran, permissions), `batterie` (niveau, en charge,
