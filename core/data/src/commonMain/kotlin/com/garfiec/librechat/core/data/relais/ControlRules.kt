@@ -2,9 +2,12 @@ package com.garfiec.librechat.core.data.relais
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Pure rules of the screen control (protocol 2, contract `docs/controle-telephone.md`): when the
@@ -18,6 +21,7 @@ object ControlRules {
     val COMMANDES = setOf(
         "ecran_capture", "arbre", "toucher", "glisser", "saisir", "touche",
         "ouvrir_app", "applis", "ouvrir_reglages", "reglage_lire", "reglage_ecrire",
+        "ouvrir_intention", "etat_appareil",
     )
 
     /** Commands that need the accessibility service's tree or gesture dispatch. */
@@ -35,6 +39,23 @@ object ControlRules {
     val PAGES_REGLAGES = setOf(
         "wifi", "bluetooth", "affichage", "son", "notifications", "applis", "batterie",
         "localisation", "securite", "general", "panneau_internet", "panneau_volume",
+    )
+
+    /**
+     * Keys the server may never write raw (`reglage_ecrire` with `espace`): they would switch off
+     * the control's own service, or install a keyboard or a listener that spies (Raphaël to confirm).
+     */
+    val CLES_ECRITURE_INTERDITES = setOf(
+        "enabled_accessibility_services", "accessibility_enabled", "enabled_input_methods",
+        "default_input_method", "enabled_notification_listeners", "install_non_market_apps",
+    )
+
+    /** Actions an `ouvrir_intention` may take (closed list). */
+    val ACTIONS_INTENTION = setOf("voir", "principal", "reglages_appli", "notifications_appli")
+
+    /** URI schemes an `ouvrir_intention` `voir` refuses (files, content, intents, scripts, calls, messages). */
+    val SCHEMAS_INTERDITS = setOf(
+        "file", "content", "intent", "javascript", "data", "tel", "sms", "smsto", "mms", "mmsto",
     )
 
     /** Global keys the server may read (closed list in spirit; the server validates the names). */
@@ -113,9 +134,89 @@ object ControlRules {
         return valeur
     }
 
+    /**
+     * The raw write of `reglage_ecrire` (`espace`, `cle`, `valeur`): `system` or `secure` only. Returns
+     * the triple (espace, cle, valeur). Errors are the normalised codes, thrown as [IllegalArgumentException].
+     */
+    private fun refus(code: String): Nothing = throw IllegalArgumentException(code)
+
+    fun ecritureBrute(args: JsonObject): Triple<String, String, String> {
+        val espace = (args["espace"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: refus("argument_absent:espace")
+        if (espace != "system" && espace != "secure") refus("espace_inconnu")
+        val cle = (args["cle"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: refus("argument_absent:cle")
+        if (!CLE_REGEX.matches(cle)) refus("argument_mal_forme:cle")
+        if (cle in NON_PERMIS_SANS_ROOT) refus(ERREUR_RACINE)
+        if (cle in CLES_ECRITURE_INTERDITES) refus("cle_interdite")
+        val element = args["valeur"] ?: refus("argument_absent:valeur")
+        val primitive = element as? JsonPrimitive
+        if (primitive == null || primitive is JsonNull) refus("argument_mal_forme:valeur")
+        val valeur = when {
+            primitive.isString -> primitive.content
+            primitive.longOrNull != null || primitive.doubleOrNull != null -> primitive.content
+            else -> refus("argument_mal_forme:valeur")
+        }
+        if (valeur.length > VALEUR_BRUTE_MAX_CHARS) refus("argument_mal_forme:valeur")
+        return Triple(espace, cle, valeur)
+    }
+
+    /**
+     * The `ouvrir_intention` demand: a closed action, a package and/or an activity, an URI for `voir`
+     * only. Errors are normalised codes, thrown as [IllegalArgumentException].
+     */
+    fun intention(args: JsonObject): IntentionDemandee {
+        val action = (args["action"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: refus("action_inconnue")
+        if (action !in ACTIONS_INTENTION) refus("action_inconnue")
+        val paquet = texteOptionnel(args, "paquet")
+        if (paquet != null && !PAQUET_REGEX.matches(paquet)) refus("argument_mal_forme:paquet")
+        val activite = texteOptionnel(args, "activite")
+        if (activite != null) {
+            if (paquet == null || action !in setOf("voir", "principal")) {
+                refus("argument_mal_forme:activite")
+            }
+            if (!PAQUET_REGEX.matches(activite)) refus("argument_mal_forme:activite")
+        }
+        val uri = texteOptionnel(args, "uri")
+        if (action == "voir") {
+            if (uri == null) refus("argument_absent:uri")
+            if (uri.length > URI_MAX_CHARS) refus("argument_mal_forme:uri")
+            val schema = uri.substringBefore(':', missingDelimiterValue = "").lowercase()
+            if (!SCHEMA_REGEX.matches(schema) || schema in SCHEMAS_INTERDITS) refus("uri_interdite")
+        } else if (uri != null) {
+            refus("argument_mal_forme:uri")
+        }
+        if ((action == "principal" || action == "reglages_appli" || action == "notifications_appli") && paquet == null) {
+            refus("argument_absent:paquet")
+        }
+        return IntentionDemandee(action, uri, paquet, activite)
+    }
+
+    /** A string argument, or null when absent. A present non-string refuses (argument_mal_forme). */
+    private fun texteOptionnel(args: JsonObject, cle: String): String? {
+        val element = args[cle] ?: return null
+        val primitive = element as? JsonPrimitive
+        if (primitive == null || !primitive.isString) throw IllegalArgumentException("argument_mal_forme:$cle")
+        return primitive.content
+    }
+
+    /** The level of the battery in percent, or null when the sticky intent gives no usable scale. */
+    fun niveauBatterie(level: Int, scale: Int): Int? =
+        if (level < 0 || scale <= 0) null else level * 100 / scale
+
+    private val CLE_REGEX = Regex("^[A-Za-z0-9_.]{1,100}$")
+    private val PAQUET_REGEX = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+    private val SCHEMA_REGEX = Regex("[a-z][a-z0-9+.-]{0,31}")
+    private const val VALEUR_BRUTE_MAX_CHARS = 256
+    private const val URI_MAX_CHARS = 2048
+
     /** The error code of a missing permission. */
     fun permissionManquante(nom: String): String = "permission_manquante:$nom"
 }
+
+/** A validated `ouvrir_intention` demand. */
+data class IntentionDemandee(val action: String, val uri: String?, val paquet: String?, val activite: String?)
 
 /**
  * The capture throttle: at most one capture per [ControlRules.CAPTURE_INTERVALLE_MS]. [now] is
