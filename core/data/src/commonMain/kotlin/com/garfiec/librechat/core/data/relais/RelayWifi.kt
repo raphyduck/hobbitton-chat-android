@@ -38,3 +38,13 @@ fun wifiChanged(startSsid: String?, startBssid: String?, ssid: String?, bssid: S
         !bssid.equals(startBssid, ignoreCase = true)
     return ssidChanged || bssidChanged
 }
+
+/**
+ * The network the relay reads the LAN through: the active network when it is a LAN Wi-Fi, else the
+ * first network of [all] that is one, else null. A VPN in front of the Wi-Fi makes the active network
+ * the tunnel, which [isLanWifi] refuses; the Wi-Fi under it is then found in [all].
+ */
+fun <N> pickLanWifi(active: N?, all: List<N>, isLanWifi: (N) -> Boolean): N? = when {
+    active != null && isLanWifi(active) -> active
+    else -> all.firstOrNull(isLanWifi)
+}

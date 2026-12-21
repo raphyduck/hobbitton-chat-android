@@ -4,15 +4,16 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.relais.RelayProtocol
@@ -117,6 +118,7 @@ class RelaisCommands(private val context: Context) {
         if (!throttle.tryAcquire()) throw IllegalStateException("scan limité : réessayer dans deux minutes")
         requireWifiPermissions()
         val manager = wifiManager()
+        if (!locationOn()) return@withContext buildJsonObject { put("reseaux", buildJsonArray { }) }
         if (!manager.startScan()) throw IllegalStateException("le système a refusé le scan Wi-Fi")
         val results: List<ScanResult> = manager.scanResults.orEmpty()
         buildJsonObject {
@@ -146,7 +148,9 @@ class RelaisCommands(private val context: Context) {
         val network = wifiNetwork() ?: throw IllegalStateException("pas de Wi-Fi")
         val count = nombre.coerceIn(1, MAX_PINGS)
         val address = lanAddress(network, hote)
-        val icmp = runSystemPing(address.hostAddress.orEmpty(), count)
+        // L'ICMP du système suit la route par défaut : sous VPN, c'est le tunnel. On ne s'en sert que si le Wi-Fi est la route par défaut.
+        val viaDefault = connectivity().activeNetwork == network
+        val icmp = if (viaDefault) runSystemPing(address.hostAddress.orEmpty(), count) else null
         val rtt: List<Long> = icmp ?: List(count) { tcpPingMs(network, address) }
         buildJsonObject {
             put("ip", text(address.hostAddress))
@@ -476,12 +480,8 @@ class RelaisCommands(private val context: Context) {
             ?.gateway
 
     /** The Wi-Fi network if it is the active one, else null. */
-    private fun wifiNetwork(): Network? {
-        val manager = connectivity()
-        val active = manager.activeNetwork ?: return null
-        val capabilities = manager.getNetworkCapabilities(active) ?: return null
-        return active.takeIf { capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
-    }
+    /** Le Wi-Fi du LAN, même sous un VPN (le tunnel n'en est pas un, voir [lanWifiNetwork]). */
+    private fun wifiNetwork(): Network? = connectivity().lanWifiNetwork()
 
     private fun connectivity(): ConnectivityManager =
         context.applicationContext.getSystemService(ConnectivityManager::class.java)
@@ -498,14 +498,20 @@ class RelaisCommands(private val context: Context) {
     private fun requireWifiPermissions() {
         val app = context.applicationContext
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            throw IllegalStateException("permission Wi-Fi non accordée : localisation absente")
+            throw IllegalStateException("permission Position non accordée : ouvrir l'appli, Réseau local, et autoriser Position")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
         ) {
-            throw IllegalStateException("permission Wi-Fi non accordée : appareils à proximité absents")
+            throw IllegalStateException("permission Appareils à proximité non accordée : ouvrir l'appli, Réseau local, et l'autoriser")
         }
     }
+
+    /** La Position du téléphone (le bouton des réglages rapides), sans quoi le scan Wi-Fi ne rend rien. */
+    private fun locationOn(): Boolean =
+        context.getSystemService(LocationManager::class.java)?.let {
+            LocationManagerCompat.isLocationEnabled(it)
+        } ?: false
 
     private companion object {
         const val PING_BINARY = "/system/bin/ping"

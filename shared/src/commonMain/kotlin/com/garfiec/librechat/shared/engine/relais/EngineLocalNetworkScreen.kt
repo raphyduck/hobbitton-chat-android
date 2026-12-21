@@ -20,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,6 +65,12 @@ fun EngineLocalNetworkScreen(
     // Les permissions Wi-Fi (localisation, appareils à proximité) passent avant ce qui lit le réseau :
     // un refus n'empêche pas d'ouvrir, le SSID manque seulement dans les réseaux de confiance (A7).
     val wifi = rememberWifiPermissionGate()
+    // Le relais ouvert par l'« Accepter » de la notification ne passe pas par les boutons de cet écran :
+    // la notification ouvre cet écran, qui demande ici les permissions Wi-Fi. Sans effet si tout est accordé.
+    val isOpen = state is LocalRelayState.Open
+    LaunchedEffect(isOpen) {
+        if (isOpen) wifi.request {}
+    }
     EngineLocalNetworkContent(
         state = state,
         pending = pending,
