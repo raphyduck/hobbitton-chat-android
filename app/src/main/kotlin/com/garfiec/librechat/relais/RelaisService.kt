@@ -139,7 +139,14 @@ class RelaisService : Service() {
                 controle = true
                 controleRefuse = false
                 updateNotification()
-                if (session != null) socket?.close(RelayProtocol.CLOSE_NORMAL, "remplace") else startSession()
+                if (session != null) {
+                    // Relais déjà ouvert hors Wi-Fi (VPN, #201) : le suivi du Wi-Fi ne s'est jamais armé.
+                    // Le callback existant lit `controle` à chaque appel : pas de seconde inscription.
+                    if (networkCallback == null) watchNetwork()
+                    socket?.close(RelayProtocol.CLOSE_NORMAL, "remplace")
+                } else {
+                    startSession()
+                }
             }
             // Accepter un contrôle du téléphone (notification) : ouvre le contrôle pour la durée choisie.
             RelaisDemandes.ACTION_CONTROL_ALLOW -> {
