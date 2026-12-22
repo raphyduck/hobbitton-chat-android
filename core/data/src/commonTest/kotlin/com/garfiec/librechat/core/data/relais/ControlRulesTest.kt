@@ -239,6 +239,17 @@ class ControlRulesTest {
     }
 
     @Test
+    fun `principal without activity takes the package's launch intent, the other cases keep the intent`() {
+        // Régression (v2026.12.19) : principal + paquet sans activité -> activite_introuvable.
+        assertTrue(intentionParLancementDuPaquet("principal", "at.hobbitton.chat", null))
+        assertFalse(intentionParLancementDuPaquet("principal", "at.hobbitton.chat", "com.garfiec.librechat.MainActivity"))
+        assertFalse(intentionParLancementDuPaquet("principal", null, null))
+        assertFalse(intentionParLancementDuPaquet("voir", "at.hobbitton.chat", null))
+        assertFalse(intentionParLancementDuPaquet("reglages_appli", "at.hobbitton.chat", null))
+        assertFalse(intentionParLancementDuPaquet("notifications_appli", "at.hobbitton.chat", null))
+    }
+
+    @Test
     fun `an intent refuses an activity without a package, an unknown action, and a missing package for settings`() {
         assertEquals("argument_mal_forme:activite", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("principal"), "activite" to JsonPrimitive("com.a.B"))) })
         assertEquals("action_inconnue", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("shell"))) })
