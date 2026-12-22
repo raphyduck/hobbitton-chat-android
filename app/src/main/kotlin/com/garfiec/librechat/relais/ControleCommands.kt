@@ -169,7 +169,9 @@ object ControleCommands {
         }
 
     private fun arbre(service: ControleService, args: JsonObject): JsonElement {
-        val root = service.rootInActiveWindow ?: refuser("aucune fenetre active")
+        // rootInActiveWindow est nul sur certaines fenêtres (dialogues d'appairage, Réglages) : on prend alors
+        // la fenêtre active ou focalisée de la liste des fenêtres interactives.
+        val root = service.rootInActiveWindow ?: racineDeRepli(service) ?: refuser("aucune fenetre active")
         noeuds.clear()
         val max = ControlRules.entier(args, "max_noeuds", 400, 1, 2000)
         val liste = buildJsonArray {
@@ -713,4 +715,11 @@ object ControleEtat {
             }
         }
     }
+}
+
+/** The root of the active or focused window among the interactive ones, when the active root is hidden. */
+private fun racineDeRepli(service: ControleService): AccessibilityNodeInfo? {
+    val fenetres = service.windows.orEmpty()
+    val choisie = fenetres.firstOrNull { it.isActive } ?: fenetres.firstOrNull { it.isFocused }
+    return choisie?.root
 }
