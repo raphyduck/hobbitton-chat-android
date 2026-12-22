@@ -71,6 +71,16 @@ class RelayFlowsTest {
     }
 
     @Test
+    fun `tcp_open whose connect fails replies with its message`() {
+        network.failure = java.io.IOException("connect failed: EPERM")
+
+        val reply = open(flux = 9, host = "nas", port = 445)
+
+        assertThat(reply["ok"]!!.jsonPrimitive.content).isEqualTo("false")
+        assertThat(reply["erreur"]!!.jsonPrimitive.content).contains("EPERM")
+    }
+
+    @Test
     fun `bytes pass both ways, framed by the flow id`() {
         open(flux = 7, host = "nas", port = 445)
         val peer = accept()
@@ -239,11 +249,16 @@ class RelayFlowsTest {
         @Volatile
         var connects = 0
 
+        /** When set, [connect] throws it instead of connecting. */
+        @Volatile
+        var failure: java.io.IOException? = null
+
         override fun resolve(host: String): List<InetAddress> =
             resolution[host] ?: throw UnknownHostException(host)
 
         override fun connect(address: InetAddress, port: Int, timeoutMs: Int): Socket {
             connects++
+            failure?.let { throw it }
             val target = InetSocketAddress(InetAddress.getLoopbackAddress(), loopbackPort)
             return Socket().apply {
                 sendBufferSize = SMALL_BUFFER_BYTES

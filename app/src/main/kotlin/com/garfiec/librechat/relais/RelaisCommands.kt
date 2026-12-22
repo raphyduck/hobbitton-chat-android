@@ -48,6 +48,7 @@ import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 import kotlin.math.roundToLong
@@ -366,7 +367,8 @@ class RelaisCommands(private val context: Context) {
     /** SSDP: one `M-SEARCH` on the Wi-Fi network, then the answers until the deadline. */
     private fun ssdp(network: Network, found: Found, deadlineMs: Long) {
         DatagramSocket().use { socket ->
-            network.bindSocket(socket)
+            // Liaison refusée sous VPN : la socket reste non liée, elle suit la route du système.
+            boundOrDefault({ network.bindSocket(socket) }, { })
             val request = (
                 "M-SEARCH * HTTP/1.1\r\n" +
                     "HOST: $SSDP_GROUP:$SSDP_PORT\r\n" +
@@ -426,7 +428,9 @@ class RelaisCommands(private val context: Context) {
     private fun probe(network: Network, address: InetAddress, port: Int, timeoutMs: Int): Probe {
         val started = System.nanoTime()
         return try {
-            network.socketFactory.createSocket().use { it.connect(InetSocketAddress(address, port), timeoutMs) }
+            boundOrDefault({ network.socketFactory.createSocket() }, { Socket() }).use {
+                it.connect(InetSocketAddress(address, port), timeoutMs)
+            }
             Probe(answered = true, open = true, ms = elapsedMs(started))
         } catch (e: ConnectException) {
             // A refusal is an answer from the host, not a silence: the round trip still counts.

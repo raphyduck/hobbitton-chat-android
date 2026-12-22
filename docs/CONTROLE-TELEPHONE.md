@@ -24,6 +24,10 @@ L'ADB sans fil ne marche qu'en Wi-Fi (limite d'Android). Hors Wi-Fi, tout passe 
 sa WebSocket sortante, sous la même portée `controle` : rien de nouveau à accepter. Le contrôle répond
 partout où le téléphone a du réseau, VPN compris.
 
+Sous un VPN qui ne se laisse pas contourner, le relais LAN ne marche que si le VPN exclut l'application ou
+laisse passer le réseau local : sinon `tcp_open` répond « le VPN actif bloque le réseau local ». Il faut
+alors exclure Hobbitton Chat du VPN, ou autoriser le réseau local dans ses réglages.
+
 ## Arrêter le contrôle
 
 - Le bouton **Arrêter** de la notification de contrôle reprend la main : le téléphone envoie `fermer`
