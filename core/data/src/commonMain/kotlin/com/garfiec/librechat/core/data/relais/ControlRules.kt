@@ -227,6 +227,14 @@ data class IntentionDemandee(val action: String, val uri: String?, val paquet: S
 fun intentionCibleLeLanceur(action: String): Boolean = action == "voir" || action == "principal"
 
 /**
+ * Whether `principal` without an activity takes the app's own launch intent
+ * (`PackageManager.getLaunchIntentForPackage`, as `ouvrir_app` does). An ACTION_MAIN + CATEGORY_LAUNCHER
+ * intent narrowed only by package does not resolve from the accessibility service (activite_introuvable).
+ */
+fun intentionParLancementDuPaquet(action: String, paquet: String?, activite: String?): Boolean =
+    action == "principal" && paquet != null && activite == null
+
+/**
  * The capture throttle: at most one capture per [ControlRules.CAPTURE_INTERVALLE_MS]. [now] is
  * the clock, injected so that the rule can be tested without Android.
  */

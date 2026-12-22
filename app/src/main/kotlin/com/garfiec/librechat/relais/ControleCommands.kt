@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.garfiec.librechat.core.data.relais.CaptureThrottle
 import com.garfiec.librechat.core.data.relais.ControlRules
 import com.garfiec.librechat.core.data.relais.intentionCibleLeLanceur
+import com.garfiec.librechat.core.data.relais.intentionParLancementDuPaquet
 import com.garfiec.librechat.core.data.relais.string
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -266,7 +267,16 @@ object ControleCommands {
         } catch (e: IllegalArgumentException) {
             throw ControleError(e.message ?: "argument_mal_forme", e)
         }
-        val intent = when (demande.action) {
+        val paquet = demande.paquet
+        val activite = demande.activite
+        // `principal` sans activité : l'intent de lancement du paquet (comme ouvrir_app) ; l'ACTION_MAIN
+        // + CATEGORY_LAUNCHER restreint au seul paquet ne se résout pas depuis le service (activite_introuvable).
+        val lancement = if (paquet != null && intentionParLancementDuPaquet(demande.action, paquet, activite)) {
+            service.packageManager.getLaunchIntentForPackage(paquet)
+        } else {
+            null
+        }
+        val intent = lancement ?: when (demande.action) {
             "voir" -> android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(demande.uri))
             "principal" -> android.content.Intent(android.content.Intent.ACTION_MAIN)
                 .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
@@ -277,13 +287,11 @@ object ControleCommands {
             else -> android.content.Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, demande.paquet)
         }
-        val paquet = demande.paquet
-        val activite = demande.activite
         // Réglages et notifications : le paquet est la cible du réglage (Uri, extra), pas le lanceur ;
         // le restreindre au paquet fait échouer la résolution (activite_introuvable).
-        if (paquet != null && activite != null && intentionCibleLeLanceur(demande.action)) {
+        if (lancement == null && paquet != null && activite != null && intentionCibleLeLanceur(demande.action)) {
             intent.setClassName(paquet, activite)
-        } else if (paquet != null && intentionCibleLeLanceur(demande.action)) {
+        } else if (lancement == null && paquet != null && intentionCibleLeLanceur(demande.action)) {
             intent.setPackage(paquet)
         }
         try {
