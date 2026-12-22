@@ -20,7 +20,7 @@ import java.net.SocketException
 internal fun <S> boundOrDefault(bind: () -> S, unbound: () -> S): S =
     try {
         bind()
-    } catch (refused: SocketException) {
+    } catch (ignored: SocketException) {
         unbound()
     }
 
