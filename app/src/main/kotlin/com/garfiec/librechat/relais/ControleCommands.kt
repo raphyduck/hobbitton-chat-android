@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.garfiec.librechat.core.data.relais.CaptureThrottle
 import com.garfiec.librechat.core.data.relais.ControlRules
 import com.garfiec.librechat.core.data.relais.intentionCibleLeLanceur
+import com.garfiec.librechat.core.data.relais.intentionParLancementDuPaquet
 import com.garfiec.librechat.core.data.relais.string
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
