@@ -219,6 +219,14 @@ object ControlRules {
 data class IntentionDemandee(val action: String, val uri: String?, val paquet: String?, val activite: String?)
 
 /**
+ * Whether the package of an `ouvrir_intention` names the launched app (its activity or its launcher),
+ * so the intent is restricted to it. `reglages_appli` and `notifications_appli` only name the target
+ * of a system settings screen (an Uri `package:` or an extra): restricting them to that app makes
+ * no activity resolve (activite_introuvable).
+ */
+fun intentionCibleLeLanceur(action: String): Boolean = action == "voir" || action == "principal"
+
+/**
  * The capture throttle: at most one capture per [ControlRules.CAPTURE_INTERVALLE_MS]. [now] is
  * the clock, injected so that the rule can be tested without Android.
  */

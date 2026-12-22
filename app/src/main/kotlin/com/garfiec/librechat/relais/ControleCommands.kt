@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import com.garfiec.librechat.core.data.relais.CaptureThrottle
 import com.garfiec.librechat.core.data.relais.ControlRules
+import com.garfiec.librechat.core.data.relais.intentionCibleLeLanceur
 import com.garfiec.librechat.core.data.relais.string
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -278,9 +279,11 @@ object ControleCommands {
         }
         val paquet = demande.paquet
         val activite = demande.activite
-        if (paquet != null && activite != null) {
+        // Réglages et notifications : le paquet est la cible du réglage (Uri, extra), pas le lanceur ;
+        // le restreindre au paquet fait échouer la résolution (activite_introuvable).
+        if (paquet != null && activite != null && intentionCibleLeLanceur(demande.action)) {
             intent.setClassName(paquet, activite)
-        } else if (paquet != null) {
+        } else if (paquet != null && intentionCibleLeLanceur(demande.action)) {
             intent.setPackage(paquet)
         }
         try {

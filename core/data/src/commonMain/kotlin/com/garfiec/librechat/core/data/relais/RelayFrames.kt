@@ -155,6 +155,18 @@ fun JsonObject.string(key: String): String? =
 fun JsonObject.int(key: String): Int? =
     (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
 
+/**
+ * `{"t":"wifi","wifi":<bloc>}`, sent when the Wi-Fi changes under an open WebSocket. An empty block
+ * (`{}`) says the phone has no Wi-Fi any more, so the kit does not keep `adb.joignable` from the last hello.
+ */
+fun wifiFrame(wifi: JsonObject): String = relayJson.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject {
+        put("t", "wifi")
+        put("wifi", wifi)
+    },
+)
+
 /** `{"t":"fermer","raison"}`, sent by the phone when the person stops the relay (protocol 2: `arret_titulaire`). */
 fun fermerFrame(raison: String): String = relayJson.encodeToString(
     JsonObject.serializer(),
