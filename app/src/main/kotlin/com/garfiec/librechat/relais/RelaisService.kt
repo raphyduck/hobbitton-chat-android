@@ -34,6 +34,7 @@ import com.garfiec.librechat.core.data.relais.repErr
 import com.garfiec.librechat.core.data.relais.repOk
 import com.garfiec.librechat.core.data.relais.string
 import com.garfiec.librechat.core.data.relais.wifiChanged
+import com.garfiec.librechat.core.data.relais.wifiFrame
 import com.garfiec.librechat.shared.engine.relais.LocalRelayState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -43,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -177,6 +179,11 @@ class RelaisService : Service() {
         runCatching { socket?.send(fermerFrame(raison)) }
     }
 
+    /** A `wifi` frame on the open WebSocket: the Wi-Fi block, or `{}` once the Wi-Fi is lost. */
+    private fun sendWifi(bloc: JsonObject) {
+        runCatching { socket?.send(wifiFrame(bloc)) }
+    }
+
     private fun startSession() {
         if (session != null) return
         startWifi = relay.currentWifi()
@@ -202,7 +209,8 @@ class RelaisService : Service() {
      * unregistered in [onDestroy].
      */
     private fun watchNetwork() {
-        if (!startedOnWifi) return
+        // En contrôle, le Wi-Fi se suit même ouvert en 4G : sa perte et son retour se disent par trame wifi.
+        if (!startedOnWifi && !controle) return
         val manager = getSystemService(ConnectivityManager::class.java) ?: return
         // Pas d'INTERNET dans la requête : un Wi-Fi local sans Internet reste suivi.
         val request = NetworkRequest.Builder()
@@ -212,6 +220,8 @@ class RelaisService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 wifiNetwork = network
+                // Le Wi-Fi revient pendant un contrôle : son bloc repart sur la WebSocket ouverte.
+                if (controle) scope.launch { sendWifi(commands.wifiBlock()) }
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -226,8 +236,13 @@ class RelaisService : Service() {
 
             override fun onLost(network: Network) {
                 // Seul le Wi-Fi sur lequel le relais s'est ouvert ferme le relais ; un VPN qui tombe n'y touche pas.
-                if (controle || network != wifiNetwork) return
+                if (network != wifiNetwork) return
                 wifiNetwork = null
+                if (controle) {
+                    // Le contrôle ne se coupe pas : la WebSocket reste ouverte, le kit lit « pas de Wi-Fi ».
+                    sendWifi(JsonObject(emptyMap()))
+                    return
+                }
                 relay.close("réseau Wi-Fi quitté")
             }
         }

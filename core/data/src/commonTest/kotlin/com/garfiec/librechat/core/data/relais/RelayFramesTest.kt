@@ -169,4 +169,12 @@ class RelayFramesTest {
         assertTrue(hello.contains("\"wifi\":{}"))
     }
 
+    @Test
+    fun `a wifi frame carries its block, an empty one as an object`() {
+        val lost = wifiFrame(buildJsonObject {})
+        assertEquals("""{"t":"wifi","wifi":{}}""", lost)
+        val back = wifiFrame(buildJsonObject { put("ssid", "Maison") })
+        assertEquals("""{"t":"wifi","wifi":{"ssid":"Maison"}}""", back)
+    }
+
 }
