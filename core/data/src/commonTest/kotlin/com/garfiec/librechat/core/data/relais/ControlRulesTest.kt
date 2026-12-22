@@ -231,6 +231,14 @@ class ControlRulesTest {
     }
 
     @Test
+    fun `only view and the launcher restrict the intent to the package, the settings screens do not`() {
+        assertTrue(intentionCibleLeLanceur("voir"))
+        assertTrue(intentionCibleLeLanceur("principal"))
+        assertFalse(intentionCibleLeLanceur("reglages_appli"))
+        assertFalse(intentionCibleLeLanceur("notifications_appli"))
+    }
+
+    @Test
     fun `an intent refuses an activity without a package, an unknown action, and a missing package for settings`() {
         assertEquals("argument_mal_forme:activite", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("principal"), "activite" to JsonPrimitive("com.a.B"))) })
         assertEquals("action_inconnue", codeDe { ControlRules.intention(obj("action" to JsonPrimitive("shell"))) })
