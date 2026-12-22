@@ -12,17 +12,22 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.relais.RelayProtocol
 import com.garfiec.librechat.core.data.relais.ScanThrottle
+import com.garfiec.librechat.core.data.relais.adbPortAnnonce
+import com.garfiec.librechat.core.data.relais.adbWifiAReactiver
 import com.garfiec.librechat.core.data.relais.channelOf
 import com.garfiec.librechat.core.data.relais.isLanAddress
 import com.garfiec.librechat.core.data.relais.isReadableWifi
 import com.garfiec.librechat.core.data.relais.securityOf
 import com.garfiec.librechat.core.data.relais.subnet24
+import com.garfiec.librechat.core.data.relais.withAdb
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -71,16 +76,16 @@ class RelaisCommands(private val context: Context) {
      * SSID and BSSID are null when Android hides them (no location permission).
      */
     @Suppress("DEPRECATION")
-    suspend fun wifiBlock(): JsonObject = withContext(AppThreads.io) {
+    suspend fun wifiBlock(adb: Boolean = false): JsonObject = withContext(AppThreads.io) {
         // Pas de Wi-Fi : le bloc part quand même, vide (A2). Le `hello` ne doit jamais lever.
         // Sans permission de localisation, Android masque le SSID : il est alors null (pas d'exception ici).
-        val network = wifiNetwork() ?: return@withContext emptyWifiBlock()
-        val info = wifiManager().connectionInfo ?: return@withContext emptyWifiBlock()
+        val network = wifiNetwork() ?: return@withContext withAdbFields(emptyWifiBlock(), adb, null)
+        val info = wifiManager().connectionInfo ?: return@withContext withAdbFields(emptyWifiBlock(), adb, null)
         val link = connectivity().getLinkProperties(network)
         val ipv4 = link?.linkAddresses?.firstOrNull { it.address is Inet4Address }
         val gateway = gatewayOf(network)
         val dns = link?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
-        buildJsonObject {
+        val bloc = buildJsonObject {
             put("ssid", text(readableSsid(info.ssid)))
             put("bssid", text(readableBssid(info.bssid)))
             put("ip", text(ipv4?.address?.hostAddress))
@@ -91,6 +96,65 @@ class RelaisCommands(private val context: Context) {
             put("frequence_mhz", number(measured(info.frequency, -1)))
             put("debit_lien_mbps", number(measured(info.linkSpeed, -1)))
         }
+        withAdbFields(bloc, adb, ipv4?.address?.hostAddress)
+    }
+
+    /**
+     * The two ADB keys of the `wifi` block, sent only when [adb] is asked (the control is open): the port
+     * the phone announces on its own address, and whether wireless debugging is on. Nothing is read otherwise.
+     */
+    private suspend fun withAdbFields(bloc: JsonObject, adb: Boolean, ipPropre: String?): JsonObject {
+        if (!adb) return bloc
+        return withAdb(bloc, adbPort(ipPropre), adbActif())
+    }
+
+    /**
+     * The port of the `_adb-tls-connect._tcp` service on the phone's own address, or null. Browsed with the
+     * same helper as the other services, for at most [ADB_MDNS_BUDGET_MS]; never an exception.
+     */
+    private suspend fun adbPort(ipPropre: String?): Int? {
+        if (ipPropre == null) return null
+        val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return null
+        val lock = wifiManager().createMulticastLock("relais-adb").apply { setReferenceCounted(false) }
+        lock.acquire()
+        try {
+            val services = mutableListOf<Pair<String?, Int>>()
+            withTimeoutOrNull(ADB_MDNS_BUDGET_MS) {
+                browse(nsd, ADB_TYPE) { resolved ->
+                    services += resolved.host?.hostAddress to resolved.port
+                }
+            }
+            return adbPortAnnonce(services, ipPropre)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Relay: port ADB non lu" }
+            return null
+        } finally {
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /** The wireless debugging switch: true, false, or null when Android hides it. */
+    private fun adbActif(): Boolean? = runCatching {
+        Settings.Global.getInt(context.contentResolver, ADB_WIFI, -1).takeIf { it != -1 }?.let { it == 1 }
+    }.getOrNull()
+
+    /**
+     * Switches wireless debugging back on when the phone has it off while developer options are on and the
+     * permission to write the global setting is granted. Never throws, and writes nothing when the value is
+     * already 1 or cannot be read. Logged, so a refusal shows in the phone's journal.
+     */
+    fun reactiverAdbSansFil() {
+        runCatching {
+            val devActif = Settings.Global.getInt(context.contentResolver, DEV_SETTINGS, -1).takeIf { it != -1 }
+            val adbWifi = Settings.Global.getInt(context.contentResolver, ADB_WIFI, -1).takeIf { it != -1 }
+            val permis = context.checkSelfPermission(WRITE_SECURE) == PackageManager.PERMISSION_GRANTED
+            if (adbWifiAReactiver(devActif, adbWifi, permis)) {
+                Settings.Global.putInt(context.contentResolver, ADB_WIFI, 1)
+                Logger.i { "Relay: débogage sans fil réactivé" }
+            }
+        }.onFailure { e -> Logger.w(e) { "Relay: débogage sans fil non réactivé" } }
     }
 
     /** The `wifi` block with its nine keys, all null: no Wi-Fi, or nothing readable. */
@@ -292,8 +356,26 @@ class RelaisCommands(private val context: Context) {
         }
     }
 
-    /** Browses one service type for the time it takes, then resolves each instance it found. */
+    /**
+     * Browses one service type and resolves each instance it found: the instances that resolve on the LAN
+     * go into [found], by address, with their name and their service type.
+     */
     private suspend fun browseAndResolve(nsd: NsdManager, type: String, found: Found) {
+        browse(nsd, type) { resolved ->
+            val address = resolved.host ?: return@browse
+            if (!isLanAddress(address.address)) return@browse
+            found.update(address.hostAddress.orEmpty()) {
+                resolved.serviceName?.let { nom = it }
+                services += type.removeSuffix(".").removePrefix("_").let { "mdns/$it" }
+            }
+        }
+    }
+
+    /**
+     * Browses one service type for the time it takes, then resolves each instance it found, and hands each
+     * resolved instance to [onResolved]. The discovery listener is stopped even when the browse is cancelled.
+     */
+    private suspend fun browse(nsd: NsdManager, type: String, onResolved: (ResolvedService) -> Unit) {
         val instances = Channel<NsdServiceInfo>(Channel.UNLIMITED)
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
@@ -319,12 +401,7 @@ class RelaisCommands(private val context: Context) {
         }
         for (service in generateSequence { instances.tryReceive().getOrNull() }) {
             val resolved = resolve(nsd, service) ?: continue
-            val address = resolved.host ?: continue
-            if (!isLanAddress(address.address)) continue
-            found.update(address.hostAddress.orEmpty()) {
-                resolved.serviceName?.let { nom = it }
-                services += type.removeSuffix(".").removePrefix("_").let { "mdns/$it" }
-            }
+            onResolved(resolved)
         }
     }
 
@@ -338,13 +415,13 @@ class RelaisCommands(private val context: Context) {
                         if (cont.isActive) cont.resume(null)
                     }
                     override fun onServiceResolved(info: NsdServiceInfo) {
-                        if (cont.isActive) cont.resume(ResolvedService(info.serviceName, info.host))
+                        if (cont.isActive) cont.resume(ResolvedService(info.serviceName, info.host, info.port))
                     }
                 })
             }
         }
 
-    private class ResolvedService(val serviceName: String?, val host: InetAddress?)
+    private class ResolvedService(val serviceName: String?, val host: InetAddress?, val port: Int)
 
     /** The ARP table: each complete entry on the LAN gives its MAC. */
     private fun readArp(found: Found) {
@@ -530,6 +607,11 @@ class RelaisCommands(private val context: Context) {
         const val SSDP_PORT = 1900
         const val SSDP_BUFFER_BYTES = 2048
         const val MDNS_BROWSE_MS = 2_000L
+        const val ADB_MDNS_BUDGET_MS = 3_500L
+        const val ADB_TYPE = "_adb-tls-connect._tcp."
+        const val ADB_WIFI = "adb_wifi_enabled"
+        const val DEV_SETTINGS = "development_settings_enabled"
+        const val WRITE_SECURE = "android.permission.WRITE_SECURE_SETTINGS"
         const val MDNS_RESOLVE_MS = 3_000L
         val MDNS_TYPES = listOf(
             "_http._tcp.",
