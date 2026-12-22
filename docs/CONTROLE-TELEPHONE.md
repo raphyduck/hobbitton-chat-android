@@ -13,16 +13,23 @@ sans l'accord de la personne sur le téléphone. Le contrat côté serveur est d
    l'application ne peut pas l'accorder seule.
 3. **Autorisations Android** : « Modifier les réglages système » (luminosité, veille, volume) et
    « Accès à la politique de notification » (ne pas déranger). Accordées à la main, comme le service.
-4. **Écriture sécurisée** (`reglage_ecrire` sur `secure`) : une fois, en Wi-Fi, depuis un ordinateur
-   relié en USB ou en débogage sans fil : `adb shell pm grant at.hobbitton.chat android.permission.WRITE_SECURE_SETTINGS`.
-   Elle est conservée à la mise à jour de l'app et perdue à la désinstallation. Sans elle :
-   `permission_manquante:WRITE_SECURE_SETTINGS`.
+4. **Écriture sécurisée** (`reglage_ecrire` sur `secure`) : accordée une fois par le kit, qui la
+   consolide lui-même (plus de commande à taper à la main). Elle est conservée à la mise à jour de l'app et
+   perdue à la désinstallation. Sans elle : `permission_manquante:WRITE_SECURE_SETTINGS`.
 
 ## En 4G ou en VPN
 
-L'ADB sans fil ne marche qu'en Wi-Fi (limite d'Android). Hors Wi-Fi, tout passe par l'application, sur
-sa WebSocket sortante, sous la même portée `controle` : rien de nouveau à accepter. Le contrôle répond
-partout où le téléphone a du réseau, VPN compris.
+Le contrôle répond partout où le téléphone a du réseau, VPN compris, sur la WebSocket sortante de
+l'application, sous la portée `controle`. Le débogage sans fil (ADB) ne marche qu'en Wi-Fi : hors Wi-Fi
+le kit ne peut donc pas s'y connecter, et c'est normal.
+
+## ADB sans fil
+
+Quand le contrôle est ouvert sur un Wi-Fi, l'application lit le port du débogage sans fil sur sa propre
+adresse (service `_adb-tls-connect._tcp`) et l'annonce au kit dans le bloc `wifi` (`adb_port`, `adb_actif`).
+Si le débogage sans fil est coupé alors que les options développeur sont ouvertes et que l'écriture
+sécurisée est accordée, l'application le réactive. Le kit remet sa connexion à zéro quand l'adresse ou le
+port change. Une valeur que Android masque arrive `null`, jamais en texte.
 
 Sous un VPN qui ne se laisse pas contourner, le relais LAN ne marche que si le VPN exclut l'application ou
 laisse passer le réseau local : sinon `tcp_open` répond « le VPN actif bloque le réseau local ». Il faut

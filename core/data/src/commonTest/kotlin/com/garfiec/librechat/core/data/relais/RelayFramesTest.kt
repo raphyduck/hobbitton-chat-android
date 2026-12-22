@@ -177,4 +177,14 @@ class RelayFramesTest {
         assertEquals("""{"t":"wifi","wifi":{"ssid":"Maison"}}""", back)
     }
 
+    @Test
+    fun `the wifi frame and the hello carry adb_port as a number and adb_actif as a boolean`() {
+        val wifi = withAdb(buildJsonObject { put("ssid", "Maison") }, 37123, true)
+        val frame = wifiFrame(wifi)
+        assertTrue(frame.contains("\"adb_port\":37123"))
+        assertTrue(frame.contains("\"adb_actif\":true"))
+        val hello = helloFrame("Pixel 8", "1.42", null, "2026-12-09T12:00:00Z", wifi)
+        assertTrue(hello.contains("\"adb_port\":37123"))
+        assertTrue(hello.contains("\"adb_actif\":true"))
+    }
 }

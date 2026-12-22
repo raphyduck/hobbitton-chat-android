@@ -228,7 +228,12 @@ class RelaisService : Service() {
             override fun onAvailable(network: Network) {
                 wifiNetwork = network
                 // Le Wi-Fi revient pendant un contrôle : son bloc repart sur la WebSocket ouverte.
-                if (controle) scope.launch { sendWifi(commands.wifiBlock()) }
+                if (controle) {
+                    scope.launch {
+                        commands.reactiverAdbSansFil()
+                        sendWifi(commands.wifiBlock(adb = true))
+                    }
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -340,7 +345,9 @@ class RelaisService : Service() {
 
     /** The first frame: the phone's identity, the demand it answers, the échéance it asks, the wifi. */
     private suspend fun hello(): String {
-        val wifi = commands.wifiBlock()
+        // Le contrôle ouvert annonce le port ADB sans fil et remet le débogage sans fil en marche si on l'a coupé.
+        if (controle) commands.reactiverAdbSansFil()
+        val wifi = commands.wifiBlock(adb = controle)
         val now = System.currentTimeMillis()
         // The échéance the person chose (15, 30, 60 min); the 120-minute default only when none was.
         val expire = Instant.ofEpochMilli(if (deadlineMs > 0) deadlineMs else RelayDeadline.requested(now, null, null))
