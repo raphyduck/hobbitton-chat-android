@@ -79,8 +79,8 @@ class RelaisCommands(private val context: Context) {
     suspend fun wifiBlock(adb: Boolean = false): JsonObject = withContext(AppThreads.io) {
         // Pas de Wi-Fi : le bloc part quand même, vide (A2). Le `hello` ne doit jamais lever.
         // Sans permission de localisation, Android masque le SSID : il est alors null (pas d'exception ici).
-        val network = wifiNetwork() ?: return@withContext withAdbFields(emptyWifiBlock(), adb, null)
-        val info = wifiManager().connectionInfo ?: return@withContext withAdbFields(emptyWifiBlock(), adb, null)
+        val network = wifiNetwork() ?: return@withContext emptyWifiBlock()
+        val info = wifiManager().connectionInfo ?: return@withContext emptyWifiBlock()
         val link = connectivity().getLinkProperties(network)
         val ipv4 = link?.linkAddresses?.firstOrNull { it.address is Inet4Address }
         val gateway = gatewayOf(network)
@@ -105,7 +105,10 @@ class RelaisCommands(private val context: Context) {
      */
     private suspend fun withAdbFields(bloc: JsonObject, adb: Boolean, ipPropre: String?): JsonObject {
         if (!adb) return bloc
-        return withAdb(bloc, adbPort(ipPropre), adbActif())
+        // Le débogage sans fil coupé ne lance pas la découverte : le port reste null, sans attendre.
+        val actif = adbActif()
+        val port = if (actif == true) adbPort(ipPropre) else null
+        return withAdb(bloc, port, actif)
     }
 
     /**
@@ -145,16 +148,27 @@ class RelaisCommands(private val context: Context) {
      * permission to write the global setting is granted. Never throws, and writes nothing when the value is
      * already 1 or cannot be read. Logged, so a refusal shows in the phone's journal.
      */
-    fun reactiverAdbSansFil() {
-        runCatching {
+    suspend fun reactiverAdbSansFil(): Boolean {
+        // Lecture et écriture seules sous runCatching : le délai ci-dessous ne doit pas avaler une annulation.
+        val ecrit = runCatching {
             val devActif = Settings.Global.getInt(context.contentResolver, DEV_SETTINGS, -1).takeIf { it != -1 }
             val adbWifi = Settings.Global.getInt(context.contentResolver, ADB_WIFI, -1).takeIf { it != -1 }
             val permis = context.checkSelfPermission(WRITE_SECURE) == PackageManager.PERMISSION_GRANTED
+            if (devActif == 1 && adbWifi == 0 && !permis) {
+                Logger.i { "Relay: débogage sans fil coupé, WRITE_SECURE_SETTINGS absente" }
+            }
             if (adbWifiAReactiver(devActif, adbWifi, permis)) {
                 Settings.Global.putInt(context.contentResolver, ADB_WIFI, 1)
                 Logger.i { "Relay: débogage sans fil réactivé" }
+                true
+            } else {
+                false
             }
         }.onFailure { e -> Logger.w(e) { "Relay: débogage sans fil non réactivé" } }
+            .getOrDefault(false)
+        // adbd ne publie son service mDNS qu'après un moment : sans ce délai, la découverte rate le port.
+        if (ecrit) delay(ADB_DEMARRAGE_MS)
+        return ecrit
     }
 
     /** The `wifi` block with its nine keys, all null: no Wi-Fi, or nothing readable. */
@@ -608,6 +622,7 @@ class RelaisCommands(private val context: Context) {
         const val SSDP_BUFFER_BYTES = 2048
         const val MDNS_BROWSE_MS = 2_000L
         const val ADB_MDNS_BUDGET_MS = 3_500L
+        const val ADB_DEMARRAGE_MS = 2_000L
         const val ADB_TYPE = "_adb-tls-connect._tcp."
         const val ADB_WIFI = "adb_wifi_enabled"
         const val DEV_SETTINGS = "development_settings_enabled"
