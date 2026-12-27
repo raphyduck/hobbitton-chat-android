@@ -4,10 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * The accessibility service of the screen control (protocol 2). It is passive: it keeps only the
- * class of the active window (for « l'écran a changé »), no text, no tree. The commands run through
- * [instance] while the control is granted ([ControleCommands]). Android 11 (API 30) is needed for
- * the screenshot and the IME action; the service is useless below and says so.
+ * The accessibility service of the ADB pairing (protocol 2). It is passive: it keeps only the class
+ * of the active window, no text. The only command it serves is `arbre`, read through [instance] while
+ * the control is granted ([ControleCommands]). Android 11 (API 30) is needed to read the tree; below,
+ * the service is useless and says so.
  */
 class ControleService : AccessibilityService() {
 
