@@ -177,7 +177,7 @@ object RelaisDemandes {
             )
         }
         val service = if (ControleService.instance == null) " (service d'accessibilité à activer)" else ""
-        val text = "Eva demande à prendre la main sur ton téléphone : ${demand.motif}$service"
+        val text = "Eva demande à lire l'écran d'appairage ADB : ${demand.motif}$service"
         val notification = NotificationCompat.Builder(context, CONTROL_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Contrôle du téléphone")
