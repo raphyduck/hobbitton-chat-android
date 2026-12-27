@@ -17,9 +17,8 @@ import kotlinx.serialization.json.put
 /**
  * The commands of the screen control. Only `arbre` is answered: it reads the tree of the active
  * window, which is what the ADB pairing needs (the pairing dialog's code and ip:port). Every other
- * command is refused with `commande_retiree:<nom>`, whatever the permissions granted. Errors are
- * normalised (`service_desactive`, `ecran_verrouille`, `commande_retiree:<nom>`,
- * `permission_manquante:<nom>`). The node table is rebuilt at each `arbre`.
+ * command is refused with `commande_retiree:<nom>`. Errors are normalised (`service_desactive`,
+ * `ecran_verrouille`, `commande_retiree:<nom>`). The node table is rebuilt at each `arbre`.
  * Commands run one at a time under [verrou]: the node table is shared state.
  */
 object ControleCommands {

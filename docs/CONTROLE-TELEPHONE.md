@@ -7,7 +7,7 @@ le contrôle ne fait qu'une chose : lire le dialogue d'appairage (`arbre`). Le c
 
 ## Ce qu'il faut sur le téléphone
 
-1. **Accepter la demande** : la notification « Appairage ADB » porte Accepter et Refuser.
+1. **Accepter la demande** : la notification « Contrôle du téléphone » porte Accepter et Refuser.
    Refuser ne fait rien ouvrir. Une demande non traitée expire avec son échéance.
 2. **Activer le service d'accessibilité** : Réglages, Accessibilité, « Contrôle du téléphone ».
    Il ne sert qu'à lire le dialogue d'appairage. Sans lui, la lecture répond `service_desactive`. Android
@@ -52,7 +52,7 @@ alors exclure Hobbitton Chat du VPN, ou autoriser le réseau local dans ses rég
   description, ressource, bornes, cliquable, éditable, défilable, coché, focus). C'est la seule commande
   d'écran servie. Exige le service d'accessibilité et l'écran déverrouillé.
 - Toute autre commande d'écran (capture, gestes, saisie, touches, réglages, applis, intentions, état de
-  l'appareil) répond `commande_retiree:<nom>`, quelles que soient les permissions accordées. Retirées le
+  l'appareil) répond `commande_retiree:<nom>`, même si le service d'accessibilité est actif et l'écran déverrouillé. Retirées le
   22/12/2026, avec la PR hobbitton-kit #662 : le kit ne les envoie plus.
 
 ## Journal
