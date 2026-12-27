@@ -1,21 +1,20 @@
 # Contrôle du téléphone (protocole 2)
 
-Un agent peut prendre la main sur l'écran du téléphone pendant une durée convenue. Rien ne s'ouvre
-sans l'accord de la personne sur le téléphone. Le contrat côté serveur est dans
-`hobbitton-kit/docs/controle-telephone.md`.
+Un agent peut lire l'écran d'appairage du débogage sans fil pendant une durée convenue, pour que le kit
+puisse s'appairer en ADB. Rien ne s'ouvre sans l'accord de la personne sur le téléphone. Depuis le 22/12/2026,
+le contrôle ne fait qu'une chose : lire le dialogue d'appairage (`arbre`). Le contrat côté serveur est dans
+`hobbitton-kit/docs/controle-telephone.md` (PR hobbitton-kit #662).
 
 ## Ce qu'il faut sur le téléphone
 
 1. **Accepter la demande** : la notification « Contrôle du téléphone » porte Accepter et Refuser.
    Refuser ne fait rien ouvrir. Une demande non traitée expire avec son échéance.
 2. **Activer le service d'accessibilité** : Réglages, Accessibilité, « Contrôle du téléphone ».
-   Sans lui, chaque commande répond `service_desactive`. Android demande cette activation à la main :
-   l'application ne peut pas l'accorder seule.
-3. **Autorisations Android** : « Modifier les réglages système » (luminosité, veille, volume) et
-   « Accès à la politique de notification » (ne pas déranger). Accordées à la main, comme le service.
-4. **Écriture sécurisée** (`reglage_ecrire` sur `secure`) : accordée une fois par le kit, qui la
-   consolide lui-même (plus de commande à taper à la main). Elle est conservée à la mise à jour de l'app et
-   perdue à la désinstallation. Sans elle : `permission_manquante:WRITE_SECURE_SETTINGS`.
+   Il ne sert qu'à lire le dialogue d'appairage. Sans lui, la lecture répond `service_desactive`. Android
+   demande cette activation à la main : l'application ne peut pas l'accorder seule.
+3. **Écriture sécurisée** (`WRITE_SECURE_SETTINGS`) : accordée une fois par le kit, qui la consolide
+   lui-même. Elle sert à réactiver le débogage sans fil (voir plus bas). Elle est conservée à la mise à
+   jour de l'app et perdue à la désinstallation.
 
 ## En 4G ou en VPN
 
@@ -37,36 +36,25 @@ alors exclure Hobbitton Chat du VPN, ou autoriser le réseau local dans ses rég
 
 ## Arrêter le contrôle
 
-- Le bouton **Arrêter** de la notification de contrôle reprend la main : le téléphone envoie `fermer`
+- Le bouton **Arrêter** de la notification reprend la main : le téléphone envoie `fermer`
   avec la raison `arret_titulaire`, lisible côté serveur (`/etat`, champ `fin`).
 - À l'échéance, le contrôle se ferme seul.
 - Une coupure réseau ou un changement de Wi-Fi **ne ferme pas** le contrôle : son échéance tient.
 
 ## Limites
 
-- Les gestes aux coordonnées passent par la dernière capture ; un écran qui a changé répond `ecran_change`.
-- Sous Android 11 (API 30), toute commande d'écran répond `service_desactive`, comme sans service d'accessibilité.
-- Les réglages Wi-Fi, Bluetooth, avion, données, NFC et localisation ne se changent pas sans droits
-  root : `non_permis_sans_root`.
-- Deux captures à moins d'une seconde d'écart sont refusées (`capture_trop_rapide`).
-- Une capture trop lourde pour la trame est réduite (qualité, puis taille) jusqu'à passer sous la limite ; elle n'est jamais tronquée.
+- Sous Android 11 (API 30), `arbre` répond `service_desactive`, comme sans service d'accessibilité.
+- Le service ne fait ni geste, ni capture, ni saisie : il ne peut pas agir sur l'écran.
 
-## Commandes ajoutées (protocole 2)
+## Commandes
 
-- `reglage_ecrire` forme brute `{espace: system|secure, cle, valeur}` (chaîne ou nombre, 256 caractères au plus) :
-  écrit une clé de `system` ou `secure`. Refusées : `global`, les clés d'accessibilité, de clavier et
-  d'écouteurs de notifications (`cle_interdite`), les réglages sans root. Renvoie `{ok, espace, cle}`.
-  L'ancienne forme `{nom, valeur}` ne change pas.
-- `ouvrir_intention` `{action: voir|principal|reglages_appli|notifications_appli, uri?, paquet?, activite?}` :
-  lance une page précise d'une application ou une page de réglages. `principal`, `reglages_appli` et `notifications_appli` exigent `paquet` (sans lui, `argument_absent:paquet`). `voir` exige une `uri` (schémas
-  `file`, `content`, `intent`, `tel`, `sms`… refusés). Exige le service d'accessibilité et l'écran
-  déverrouillé. Renvoie `{ok: true}`.
-- `etat_appareil` `{}` : `app` (version, code, service, écran, permissions), `batterie` (niveau, en charge,
-  source), `reseau` (type wifi|cellulaire|ethernet|aucun|inconnu, vpn, valide, mesure). Sans service
-  d'accessibilité ni écran déverrouillé requis.
+- `arbre` `{max_noeuds?}` : l'arbre de la fenêtre active (paquet, activité, nœuds : id, classe, texte,
+  description, ressource, bornes, cliquable, éditable, défilable, coché, focus). C'est la seule commande
+  d'écran servie. Exige le service d'accessibilité et l'écran déverrouillé.
+- Toute autre commande d'écran (capture, gestes, saisie, touches, réglages, applis, intentions, état de
+  l'appareil) répond `commande_retiree:<nom>`, même si le service d'accessibilité est actif et l'écran déverrouillé. Retirées le
+  22/12/2026, avec la PR hobbitton-kit #662 : le kit ne les envoie plus.
 
 ## Journal
 
-Le téléphone ne garde ni le texte saisi, ni les images, ni le contenu des nœuds : seule la longueur
-d'une saisie est retenue dans le journal côté serveur. Les nouvelles commandes n'y écrivent ni valeur
-ni URI.
+Le téléphone ne garde ni le texte du dialogue, ni le contenu des nœuds.

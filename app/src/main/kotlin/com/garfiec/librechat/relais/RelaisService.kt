@@ -455,7 +455,7 @@ class RelaisService : Service() {
             }
             "debit" -> runOrErr(cmd.id) { commands.debit(cmd.args.int("duree_s") ?: 10) }
             "tcp_open" -> flows.open(webSocket, cmd)
-            in ControlRules.COMMANDES -> controlReply(cmd)
+            in ControlRules.COMMANDES, in ControleCommands.COMMANDES_RETIREES -> controlReply(cmd)
             else -> repErr(cmd.id, "commande inconnue : ${cmd.cmd}")
         }
         webSocket.send(reply)
@@ -531,13 +531,13 @@ class RelaisService : Service() {
         val where = ssid?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" } ?: "Wi-Fi"
         val network = if (startedOnWifi) "sur $where" else "en données mobiles"
         val text = if (deadlineMs > 0) "Ouvert $network, encore $minutes min" else "Ouverture en cours"
-        val title = if (controle || controleRefuse) "Contrôle du téléphone" else "Relais réseau local"
+        val title = if (controle || controleRefuse) "Appairage ADB" else "Relais réseau local"
         val accessibiliteCoupee = controle && ControleService.instance == null
         val controlText = when {
             controleRefuse -> "Contrôle non accordé par le serveur : seul le relais réseau reste ouvert"
             !controle -> text
-            accessibiliteCoupee -> "Service d'accessibilité coupé : touche pour l'activer, Arrêter reprend la main"
-            else -> "Eva a la main sur ton écran, encore $minutes min : Arrêter reprend la main"
+            accessibiliteCoupee -> "Service d'accessibilité coupé : touche pour l'activer (appairage ADB)"
+            else -> "Eva peut lire l'écran d'appairage ADB, encore $minutes min : Arrêter coupe l'accès"
         }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
