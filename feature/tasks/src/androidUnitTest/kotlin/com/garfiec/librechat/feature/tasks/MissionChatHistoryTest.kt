@@ -4,6 +4,7 @@ import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.EngineMissionRepository
 import com.garfiec.librechat.core.data.engine.TranscriptionOutcome
 import com.garfiec.librechat.core.model.engine.EngineFailureKind
+import com.garfiec.librechat.core.model.engine.EngineQuestionRequest
 import com.garfiec.librechat.core.model.engine.EngineStreamEvent
 import com.garfiec.librechat.core.network.engine.EngineHttpException
 import com.garfiec.librechat.feature.tasks.util.ChatPart
@@ -301,5 +302,38 @@ class MissionChatHistoryTest {
         assertThat(vm.uiState.value.historyTruncated).isFalse()
         vm.loadEarlierHistory()
         coVerify(exactly = 0) { repository.history("ses_1", null) }
+    }
+
+    @Test
+    fun `a tail too heavy to read gives way to the last few messages, and the question still shows`() {
+        // 29/12/2026, Raphaël : « Conversation coincée ». Quarante messages portant 47 captures
+        // pesaient 63 Mo, leur lecture manquait de mémoire, et la question posée n'apparaissait pas.
+        coEvery { repository.history("ses_1", HISTORY_TAIL) } throws IllegalStateException("Failed to allocate")
+        coEvery { repository.history("ses_1", LIGHT_HISTORY_TAIL) } returns listOf(
+            EngineStreamEvent.MessageStarted("m1", "user"),
+            EngineStreamEvent.PartDelta("m1", "p1", "text", "Combien pour les travaux ?"),
+        )
+        coEvery { repository.pendingQuestions("ses_1") } returns
+            listOf(EngineQuestionRequest(id = "que_1", sessionId = "ses_1"))
+        val vm = viewModel()
+
+        assertThat(vm.uiState.value.chat.turns.map { it.key }).containsExactly("m1")
+        assertThat(vm.uiState.value.historyError).isNull()
+        assertThat(vm.uiState.value.pendingQuestion?.id).isEqualTo("que_1")
+
+        vm.refresh()
+
+        coVerify(exactly = 1) { repository.history("ses_1", HISTORY_TAIL) }
+    }
+
+    @Test
+    fun `a transcript that cannot be read at all still shows the question the agent waits on`() {
+        coEvery { repository.history("ses_1", any()) } throws IllegalStateException("Failed to allocate")
+        coEvery { repository.pendingQuestions("ses_1") } returns
+            listOf(EngineQuestionRequest(id = "que_1", sessionId = "ses_1"))
+        val vm = viewModel()
+
+        assertThat(vm.uiState.value.historyError).isEqualTo(EngineFailureKind.UNKNOWN)
+        assertThat(vm.uiState.value.pendingQuestion?.id).isEqualTo("que_1")
     }
 }

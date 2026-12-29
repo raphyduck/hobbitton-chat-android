@@ -694,9 +694,9 @@ class MissionChatViewModel(
         historyJob?.cancel()
         historyJob = viewModelScope.launch {
             try {
-                val limit = historyLimit
+                val asked = historyLimit
                 var cacheLate = false
-                val kept = if (trustCache && limit != null) {
+                val kept = if (trustCache && asked != null) {
                     advanceOpening("reading what the device kept")
                     // Bounded (27/10/2026): a file of a few hundred kilobytes, read in a few
                     // milliseconds when the threads answer. When they do not, the engine is asked
@@ -727,7 +727,25 @@ class MissionChatViewModel(
                         current.copy(chat = seeded, loadingHistory = false, historyTruncated = truncated)
                     }
                 }
-                val read = fetchHistory(sessionId, limit, unlessUpdatedAt = kept?.updated)
+                val read = try {
+                    fetchHistory(sessionId, asked, unlessUpdatedAt = kept?.updated)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // A tail the phone cannot hold (29/12/2026: forty messages carrying 47
+                    // screenshots weighed 63 MB, their decoding ran out of memory, and the
+                    // conversation stayed on the two messages the device had kept, its question
+                    // never shown). The engine answered, so the last few messages are asked
+                    // instead, and stay what this screen reads.
+                    if (asked == null || asked <= LIGHT_HISTORY_TAIL || e.engineFailureKind() == EngineFailureKind.UNREACHABLE) throw e
+                    Logger.w(LOG_TAG, e) {
+                        "History of $sessionId: its last $asked messages could not be read, reading the last $LIGHT_HISTORY_TAIL"
+                    }
+                    historyLimit = LIGHT_HISTORY_TAIL
+                    fetchHistory(sessionId, LIGHT_HISTORY_TAIL)
+                }
+                // What was read in the end: the tail asked for, or the light one after it.
+                val limit = historyLimit
                 advanceOpening("folding the transcript")
                 if (kept != null && read !is HistoryRead.Fresh) {
                     // The engine said the conversation has not moved, or could not be reached: what
@@ -744,6 +762,7 @@ class MissionChatViewModel(
                         it.copy(loadingHistory = false, refreshing = false, historyError = EngineFailureKind.UNREACHABLE)
                     }
                     loadCatalogue()
+                    loadPendingQuestions(sessionId)
                     return@launch
                 }
                 _uiState.update { current ->
@@ -768,6 +787,9 @@ class MissionChatViewModel(
                     )
                 }
                 loadCatalogue()
+                // A question the agent waits on is asked for whatever became of the transcript
+                // (29/12/2026): the form is the one thing the person must be able to reach.
+                loadPendingQuestions(sessionId)
             }
         }
     }
@@ -1589,6 +1611,9 @@ private const val OPENING_RESCUES = 2
 
 /** Messages read at opening: a screenful of history, and the model, context and last request. */
 internal const val HISTORY_TAIL = 40
+
+/** What is read of a conversation whose last [HISTORY_TAIL] messages the phone could not hold. */
+internal const val LIGHT_HISTORY_TAIL = 5
 
 /** A transcript of 40 messages answers in well under this on a live connection; past it, the connection is suspect. */
 private const val HISTORY_ATTEMPT_MS = 8_000L
