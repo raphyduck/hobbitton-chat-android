@@ -186,7 +186,10 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   dropped after 10 s and asked again, three times, then the screen says so (23/10/2026). It reads
   the last 40 messages only (`HISTORY_TAIL`, the engine's `limit`; 26/10/2026, Raphaël: switching
   conversations took too long, the heaviest weighed 2.7 MB), « Messages précédents » at the top
-  reading the whole transcript (`loadEarlierHistory`, folded under what is on screen: since 26/10/2026 the reducer puts a message it
+  reading the whole transcript (`loadEarlierHistory`; a tail the phone cannot hold gives way to the
+  last 5, `LIGHT_HISTORY_TAIL`, and the question the agent waits on is read whatever became of the
+  transcript: 29/12/2026, Raphaël, « Conversation coincée », forty messages carrying 47 screenshots
+  weighed 63 MB, their decoding ran out of memory and the form never showed; folded under what is on screen: since 26/10/2026 the reducer puts a message it
   has not seen at its place in the order of the ids, which grow with time, instead of appending it). A
   text delta on a part the screen was never told of (opened while the session thought, a feed that
   reconnected) draws nothing and has the transcript read again (`reconcileHistory`, 3 s apart at
