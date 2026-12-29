@@ -735,9 +735,10 @@ class MissionChatViewModel(
                     // A tail the phone cannot hold (29/12/2026: forty messages carrying 47
                     // screenshots weighed 63 MB, their decoding ran out of memory, and the
                     // conversation stayed on the two messages the device had kept, its question
-                    // never shown). The engine answered, so the last few messages are asked
-                    // instead, and stay what this screen reads.
-                    if (asked == null || asked <= LIGHT_HISTORY_TAIL || e.engineFailureKind() == EngineFailureKind.UNREACHABLE) throw e
+                    // never shown). The engine answered and refused nothing (a refusal, a missing
+                    // session or a dead link is no matter of size), so the last few messages are
+                    // asked instead, and stay what this screen reads.
+                    if (asked == null || asked <= LIGHT_HISTORY_TAIL || e.engineFailureKind() != EngineFailureKind.UNKNOWN) throw e
                     Logger.w(LOG_TAG, e) {
                         "History of $sessionId: its last $asked messages could not be read, reading the last $LIGHT_HISTORY_TAIL"
                     }
