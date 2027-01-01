@@ -94,6 +94,40 @@ internal fun expiryOfTag(tag: String): Long? {
     return tag.removePrefix(EXPIRY_PREFIX).toLongOrNull()?.takeIf { it > 0 }?.times(MILLIS_PER_SECOND)
 }
 
+/** What the app does with one push (01/01/2027, the table of [pushRoute]). */
+enum class PushRoute {
+    /** A push as today: [shouldNotifyPush] decides whether it becomes a notification. */
+    ORDINARY,
+    /** An urgent alert: the alarm sound, repeated by the ringer. */
+    RING,
+    /** An urgent alert the person is looking at: a chime, no alarm. */
+    CHIME,
+    /** An urgent alert that can no longer ring (expired or too old): posted silently, acknowledged. */
+    SILENT,
+    /** Nothing: the sound is off, or the alert was already handled. */
+    NONE,
+}
+
+/**
+ * Where one push goes (01/01/2027). An urgent alert is read with the settings: with the urgent
+ * alerts off it is an ordinary push; already handled (by its id), it does nothing. A non-urgent
+ * push is ordinary while the sound is on, nothing when it is off.
+ */
+fun pushRoute(
+    message: PushMessage,
+    soundOn: Boolean,
+    urgentOn: Boolean,
+    looking: Boolean,
+    alreadyRung: Boolean,
+    nowMs: Long,
+): PushRoute {
+    if (message.urgent && alreadyRung) return PushRoute.NONE
+    if (!message.urgent || !urgentOn) return if (soundOn) PushRoute.ORDINARY else PushRoute.NONE
+    if (!shouldRingUrgent(message, nowMs)) return PushRoute.SILENT
+    if (looking) return PushRoute.CHIME
+    return PushRoute.RING
+}
+
 /** An urgent alert is not rung once it expires, nor once it is older than [URGENT_MAX_AGE_MS]. */
 const val URGENT_MAX_AGE_MS = 10 * 60_000L
 

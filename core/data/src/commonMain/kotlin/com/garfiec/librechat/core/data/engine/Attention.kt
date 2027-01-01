@@ -122,7 +122,7 @@ class AttentionSignals(
         _onScreen.update { if (it == sessionId) null else it }
     }
 
-    private fun looking(sessionId: String) = notifier.inForeground && _onScreen.value == sessionId
+    fun looking(sessionId: String) = notifier.inForeground && _onScreen.value == sessionId
 
     suspend fun questionAsked(request: EngineQuestionRequest, conversation: suspend () -> OpenConversation) {
         if (!signalledLock.withLock { signalled.add(request.id) }) return

@@ -160,4 +160,54 @@ class PushTest {
         assertFalse(shouldRingUrgent(fresh.copy(urgent = false), now))
         assertFalse(shouldRingUrgent(fresh.copy(time = null), now))
     }
+
+    private val nowMs = 1_800_000_000_000L
+    private val freshUrgent = PushMessage(
+        id = "u", title = "", text = "", sessionId = null, kind = PushKind.OTHER,
+        urgent = true, time = nowMs / 1000 - 30, expiresAtMs = nowMs + 60_000,
+    )
+
+    private fun route(
+        message: PushMessage = freshUrgent,
+        soundOn: Boolean = true,
+        urgentOn: Boolean = true,
+        looking: Boolean = false,
+        alreadyRung: Boolean = false,
+    ) = pushRoute(message, soundOn, urgentOn, looking, alreadyRung, nowMs)
+
+    @Test
+    fun `a plain push is ordinary while the sound is on, nothing when it is off`() {
+        val plain = freshUrgent.copy(urgent = false)
+        assertEquals(PushRoute.ORDINARY, route(plain))
+        assertEquals(PushRoute.NONE, route(plain, soundOn = false))
+    }
+
+    @Test
+    fun `an urgent alert already handled does nothing`() {
+        assertEquals(PushRoute.NONE, route(alreadyRung = true))
+    }
+
+    @Test
+    fun `an urgent alert with its setting off is an ordinary push`() {
+        assertEquals(PushRoute.ORDINARY, route(urgentOn = false))
+        assertEquals(PushRoute.NONE, route(urgentOn = false, soundOn = false))
+    }
+
+    @Test
+    fun `an expired or too old urgent alert is silent`() {
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(expiresAtMs = nowMs)))
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(time = nowMs / 1000 - 601)))
+    }
+
+    @Test
+    fun `an urgent alert in the open conversation chimes, the others ring`() {
+        assertEquals(PushRoute.CHIME, route(looking = true))
+        assertEquals(PushRoute.RING, route())
+    }
+
+    @Test
+    fun `expiry is exact to the millisecond`() {
+        assertEquals(PushRoute.RING, route(freshUrgent.copy(expiresAtMs = nowMs + 1)))
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(expiresAtMs = nowMs - 1)))
+    }
 }
