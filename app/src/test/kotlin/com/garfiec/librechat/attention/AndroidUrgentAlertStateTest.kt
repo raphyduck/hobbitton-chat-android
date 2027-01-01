@@ -73,6 +73,39 @@ class AndroidUrgentAlertStateTest {
         assertThat(state.problems()).contains(UrgentAlertProblem.DND)
     }
 
+    /** The real reading, no seam: the phone's own filter is set through the system manager. */
+    @Test
+    fun theSystemsTotalSilenceIsReportedAsDoNotDisturb() {
+        val unseamed = AndroidUrgentAlertState(
+            context,
+            UrgentRinger(
+                notifier = AndroidAttentionNotifier(context),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            ),
+        )
+        shadowOf(manager).setNotificationPolicyAccessGranted(true)
+        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+
+        assertThat(unseamed.problems()).contains(UrgentAlertProblem.DND)
+    }
+
+    /** Alarms only still rings the urgent alert: it is not reported as Do Not Disturb. */
+    @Test
+    fun alarmsOnlyIsNotReportedAsDoNotDisturb() {
+        filter = NotificationManager.INTERRUPTION_FILTER_ALARMS
+
+        assertThat(state.problems()).doesNotContain(UrgentAlertProblem.DND)
+    }
+
+    /** The DND line opens the system's priority-mode screen, where the person fixes it. */
+    @Test
+    fun theDoNotDisturbLinkOpensThePriorityModeScreen() {
+        state.openSettings(UrgentAlertProblem.DND)
+
+        val started: Intent = shadowOf(context).nextStartedActivity
+        assertThat(started.action).isEqualTo(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
+    }
+
     @Test
     fun theBatteryLinkOpensTheAppsOwnScreen() {
         state.openSettings(UrgentAlertProblem.BATTERY)
