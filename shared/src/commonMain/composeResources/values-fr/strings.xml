@@ -65,6 +65,8 @@
     <string name="engine_settings_attention_hint">Quand Eva vous pose une question, ou qu’une réponse se termine pendant que vous êtes ailleurs.</string>
     <string name="engine_settings_urgent">Alertes urgentes</string>
     <string name="engine_settings_urgent_hint">Une alerte urgente d’Eva sonne au volume des alarmes. Ne pas déranger reste actif.</string>
+    <string name="engine_settings_urgent_volume_zero">Le volume des alarmes est à zéro : une alerte urgente serait muette.</string>
+    <string name="engine_settings_urgent_test">Tester</string>
     <string name="engine_settings_dictation">Dictée</string>
     <string name="engine_settings_local_dictation">Dictée sur le téléphone</string>
     <string name="engine_settings_local_dictation_hint">Activé (par défaut), le téléphone vous entend lui-même et affiche les mots à mesure, sans s'arrêter avant que vous appuyiez sur stop : avec le modèle Parakeet ci-dessous une fois téléchargé, sinon avec la reconnaissance d'Android (Android 13 ou plus). Désactivé, le micro enregistre jusqu'à stop et le serveur transcrit toute la prise.</string>

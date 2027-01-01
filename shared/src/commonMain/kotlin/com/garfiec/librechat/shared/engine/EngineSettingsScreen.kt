@@ -95,6 +95,8 @@ import com.garfiec.librechat.shared.resources.engine_settings_attention
 import com.garfiec.librechat.shared.resources.engine_settings_attention_hint
 import com.garfiec.librechat.shared.resources.engine_settings_urgent
 import com.garfiec.librechat.shared.resources.engine_settings_urgent_hint
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_test
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_volume_zero
 import com.garfiec.librechat.shared.resources.engine_settings_back
 import com.garfiec.librechat.shared.resources.engine_settings_budget
 import com.garfiec.librechat.shared.resources.engine_settings_budget_hint
@@ -157,6 +159,33 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.mp.KoinPlatform
+
+/**
+ * The urgent alerts' status under their switch (01/01/2027): a warning only when the alarm volume is
+ * at zero, and a « Tester » that rings a test alert through the real channel. Without the platform's
+ * [UrgentAlertState] (no Android), nothing is shown: no false warning.
+ */
+@Composable
+private fun urgentAlertStatus(enabled: Boolean) {
+    val state = remember { runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<UrgentAlertState>() }.getOrNull() }
+        ?: return
+    // Read again each time the screen is shown: the person may have raised the alarm volume.
+    val silent = remember(enabled) { state.alarmVolumeIsZero() }
+    if (enabled && silent) {
+        Text(
+            text = stringResource(Res.string.engine_settings_urgent_volume_zero),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp).testTag("settings_urgent_volume_zero"),
+        )
+    }
+    if (enabled) {
+        TextButton(
+            onClick = { state.testRing() },
+            modifier = Modifier.padding(horizontal = 8.dp).testTag("settings_urgent_test"),
+        ) { Text(stringResource(Res.string.engine_settings_urgent_test)) }
+    }
+}
 
 /** What the settings screen shows. */
 data class EngineSettingsUiState(
@@ -446,6 +475,7 @@ private fun SettingsBody(
                 onCheckedChange = onUrgentAlerts,
                 modifier = Modifier.testTag("settings_urgent_alerts"),
             )
+            urgentAlertStatus(state.urgentAlerts)
         }
         Spacer(Modifier.height(GROUP_GAP))
 
