@@ -172,7 +172,7 @@ val engineModule: Module = module {
      * The cache itself lives in `hobbittonDataModule`; here is where it is told there is somewhere
      * to fetch from.
      */
-    // `get` here is the repository lookup, not a type the rule should read as a qualifier.
+    // Two distinct types, ModelPriceSource here and ChatBudgetSource below: the rule takes the `get` of both bodies for one same type.
     @Suppress("MissingScopedDependencyQualifier")
     single<ModelPriceSource> { get<SchedulerRepository>() }
 
