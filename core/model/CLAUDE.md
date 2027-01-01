@@ -8,8 +8,8 @@
   `CreateEngineSessionRequest`, `EnginePermissionRule`), messages and parts
   (`EngineMessage`, `EnginePart`, `EngineTokens`), prompts (`EnginePromptRequest`,
   `EnginePromptPart`, `EngineModelRef`), the provider catalogue (`EngineProviderCatalogue`,
-  `EngineSelectableModel`), the live feed (`EngineStreamEvent`, `engineHistoryEvents`), a
-  mission's verdict (`MissionState`, `judgeMission`) and `EngineFailureKind`.
+  `EngineSelectableModel`), the live feed (`EngineStreamEvent`, `engineHistoryEvents`) and
+  `EngineFailureKind`.
 - **`scheduler/`** — the scheduler's models: scheduled missions and runs, the connector catalogue
   and session scopes, consumption, model prices, provider health.
 - **`chat/GlobalProfile`** — the global instructions sent as `system` on every chat and task turn.

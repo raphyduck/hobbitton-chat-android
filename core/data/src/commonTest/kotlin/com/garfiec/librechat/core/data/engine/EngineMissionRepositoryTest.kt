@@ -1,12 +1,10 @@
 package com.garfiec.librechat.core.data.engine
 
 import com.garfiec.librechat.core.model.engine.EnginePermissionRule
-import com.garfiec.librechat.core.model.engine.MissionState
 import com.garfiec.librechat.core.model.scheduler.ConnectorCatalogue
 import com.garfiec.librechat.core.model.scheduler.ConnectorGrant
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -101,26 +99,6 @@ class LegacyRulesReadTest {
         assertEquals(emptySet(), connectorsGranted(empty, emptyList()))
     }
 }
-
-/** The state shown next to a mission, on the payloads the engine actually produces. */
-class MissionStateFromEngineTest {
-
-    @Test
-    fun `a running mission is not judged on its messages`() {
-        // It has not finished; there is nothing to conclude yet, and fetching its messages to decide
-        // would download history for an answer that is already known.
-        val state = judgeRunning()
-
-        assertIs<MissionState.Running>(state)
-    }
-
-    private fun judgeRunning(): MissionState =
-        com.garfiec.librechat.core.model.engine.judgeMission(
-            status = com.garfiec.librechat.core.model.engine.EngineSessionStatus(type = "running"),
-            messages = emptyList(),
-        )
-}
-
 
 /** What the pickers are allowed to offer, given what the platform declares. */
 class ConnectorOptionsTest {

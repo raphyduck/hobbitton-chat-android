@@ -12,14 +12,12 @@ import com.garfiec.librechat.core.data.engine.ConversationRequests
 import com.garfiec.librechat.core.data.engine.EngineCallbackDelivery
 import com.garfiec.librechat.core.data.engine.EngineCallbackInbox
 import com.garfiec.librechat.core.data.engine.EngineCallbackMailbox
-import com.garfiec.librechat.core.data.engine.EngineRecentMissionsSource
 import com.garfiec.librechat.core.data.engine.EngineSecureStore
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.engine.EngineSignIn
 import com.garfiec.librechat.core.data.engine.EngineSignInCoordinator
 import com.garfiec.librechat.core.data.engine.EngineSignInLauncher
 import com.garfiec.librechat.core.data.engine.FileTranscriptCache
-import com.garfiec.librechat.core.data.engine.RecentMissionsSource
 import com.garfiec.librechat.core.data.engine.SchedulerTranscriber
 import com.garfiec.librechat.core.data.engine.TranscriptCache
 import com.garfiec.librechat.core.data.engine.isoLanguageOrNull
@@ -176,12 +174,6 @@ val engineModule: Module = module {
 
     /** The conversations' ceilings, set from Settings (12/10/2026): the scheduler's `/plafonds`. */
     single<ChatBudgetSource> { get<SchedulerRepository>() }
-
-    /**
-     * The missions the drawer lists among the chats. Same arrangement as the price source above:
-     * bound here, resolved with `getOrNull` by the drawer.
-     */
-    single<RecentMissionsSource> { EngineRecentMissionsSource(api = get(), scheduler = get(), settings = get()) }
 
     /**
      * A **fourth** client, bare, for the portal (finding M1, 26/09/2026).

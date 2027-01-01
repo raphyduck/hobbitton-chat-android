@@ -5,9 +5,6 @@
     <string name="tasks_empty_hint">Demandez à Eva, dans une conversation, de programmer quelque chose de récurrent ou pour plus tard.</string>
     <string name="tasks_retry">Réessayer</string>
     <string name="tasks_stop">Arrêter</string>
-    <string name="tasks_age_minutes">%1$d min</string>
-    <string name="tasks_age_hours">%1$d h</string>
-    <string name="tasks_age_days">%1$d j</string>
     <string name="tasks_chat_send">Envoyer</string>
     <string name="tasks_chat_back">Retour</string>
     <string name="tasks_open_drawer">Ouvrir le menu</string>

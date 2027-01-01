@@ -3,11 +3,9 @@ package com.garfiec.librechat.core.common.flow
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -68,6 +66,3 @@ fun <T> Flow<T>.batched(windowMillis: Long, batchable: (T) -> Boolean): Flow<Lis
     window?.cancelAndJoin()
     flushPending()
 }
-
-/** Keeps the receiver's items flowing through a channel, for tests that drive time by hand. */
-fun <T> Channel<T>.asBatchedSource(): Flow<T> = consumeAsFlow()

@@ -147,9 +147,6 @@ internal class TrackedSockets(private val platform: SocketFactory = SocketFactor
     override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
         platform.createSocket(address, port, localAddress, localPort).tracked()
 
-    /** How many are still open: what the thread report prints next to the network threads. */
-    val openCount: Int get() = synchronized(open) { open.count { !it.isClosed } }
-
     fun closeAll() {
         val all = synchronized(open) { open.toList().also { open.clear() } }
         all.forEach { socket -> runCatching { socket.close() } }

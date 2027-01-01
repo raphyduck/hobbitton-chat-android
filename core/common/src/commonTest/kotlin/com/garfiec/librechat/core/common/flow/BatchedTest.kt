@@ -1,6 +1,7 @@
 package com.garfiec.librechat.core.common.flow
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -15,7 +16,7 @@ class BatchedTest {
     fun `the first delta goes out at once, the window's come out as one list, in order`() = runTest {
         val source = Channel<String>(Channel.UNLIMITED)
         val out = mutableListOf<List<String>>()
-        val reader = launch { source.asBatchedSource().batched(80) { it.startsWith("d") }.toList(out) }
+        val reader = launch { source.consumeAsFlow().batched(80) { it.startsWith("d") }.toList(out) }
         source.send("d1")
         runCurrent()
         assertEquals(listOf(listOf("d1")), out)
@@ -39,7 +40,7 @@ class BatchedTest {
     fun `another item flushes the pending deltas first and goes out alone`() = runTest {
         val source = Channel<String>(Channel.UNLIMITED)
         val out = mutableListOf<List<String>>()
-        val reader = launch { source.asBatchedSource().batched(80) { it.startsWith("d") }.toList(out) }
+        val reader = launch { source.consumeAsFlow().batched(80) { it.startsWith("d") }.toList(out) }
         source.send("d1")
         source.send("d1b")
         source.send("part")

@@ -32,9 +32,6 @@ class StagedAttachment(
     /** Deposited on the server at send time rather than carried in the message. */
     val deposited: Boolean get() = uploadUri != null
 
-    /** The model will see a picture: the photo itself, or a deposited video's first frame. */
-    val showsAsImage: Boolean get() = if (deposited) bytes.isNotEmpty() else mime.startsWith("image/")
-
     override fun equals(other: Any?): Boolean = other is StagedAttachment && other.id == id
     override fun hashCode(): Int = id.hashCode()
 }
