@@ -61,6 +61,7 @@ class EngineShellSignOutTest {
 
         val settings = mockk<SettingsDataStore>()
         every { settings.attentionSound } returns emptyFlow()
+        every { settings.urgentAlerts } returns emptyFlow()
         every { settings.localDictation } returns emptyFlow()
         every { settings.chatFontSize } returns emptyFlow()
         every { settings.selectedLanguage } returns emptyFlow()
