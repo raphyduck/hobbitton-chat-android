@@ -373,7 +373,32 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   page in the browser (`PushMessage.link`, an `https:` link only), gone after an hour.
   Off with the Settings switch. Its own notice is as discreet as Android allows (Raphaël,
   19/10/2026: keep the stream, no Firebase): lowest channel, no badge or sound, hidden on the lock
-  screen, dismissable, and never posted again while the service runs.
+     screen, dismissable, and never posted again while the service runs.
+  **Urgent alerts** (01/01/2027, Raphaël): a session can ask for an alert that rings with the alarm
+  sound, as an alarm does. The push carries the tag `urgent` and the expiry `exp-<epoch s>`
+  (`PushMessage.urgent`, `expiresAtMs`); `shouldRingUrgent` refuses an expired alert or one older than
+  10 minutes (`URGENT_MAX_AGE_MS`). `pushRoute` (`:core:data`, pure) picks the route: `RING`, `CHIME`
+  (the person is looking at the app: a chime, no alarm), `SILENT` (expired or too old: posted silently),
+  `ORDINARY`, `NONE`. The channel is `butler_urgent_v1` (HIGH, alarm usage, vibration; `setBypassDnd`
+  is not set). Its sound is the channel's, and a changed sound needs a new id (`_v2`), since a channel
+  keeps the sound it was created with. `UrgentRinger` (`:app`) rings 60 s, reposts silently, rings
+  once more at 2 min if unacknowledged, and checks `activeNotifications` before any repost (a reposted
+  notice the person already dismissed would show again). Its wake lock is bounded (4 min) and released
+  in `finally`. Anti-replay: the ids of the last 50 urgent alerts are kept in the preferences
+  (`KEY_RUNG_IDS`), written before the sound plays.
+  **Two switches, not one**: « Son et notifications » (`attentionSound`) governs the chimes and the
+  ordinary notices; « Alertes urgentes sonores » (`urgentAlerts`, default on) governs the alarm sound
+  alone. Turning the first off does not silence an urgent alert, and turning the second off does not
+  stop the ordinary notices.
+  **Acknowledgement contract**: the app calls `accuser_alerte(id, sonne, motif)` on the scheduler
+  (`SchedulerRepository.acknowledgeAlert`, `runCatching`, one retry after 3 s, failure logged without
+  content). Motifs: `expiree`, `desactivee`, `notifications`, `canal`, `volume`, `dnd`, `a_l_ecran`. The
+  endpoint itself is not in this repository: it is to be built in hobbitton-kit, and until it exists the
+  call fails silently, as designed. Twilio fallback on `sonne=false` is still to be confirmed with the kit.
+  **Limit**: « Forcer l'arrêt » (force stop) in Android's app settings stops the app until it is opened
+  again: the push stream and the service do not run, so an urgent alert sent meanwhile does not ring
+  (it is not replayed on its own). Nothing in the app can prevent it; the person should know it before
+  they force-stop Eva. (Not verified on a device yet: to check on the phone.)
 - **Spending ceilings** (Settings → Plafonds de dépense, 12/10/2026): the gateway's one capped key
   per day, per week and over 30 days, read and set through the scheduler's `/plafonds`
   (`EngineBudgetScreen`). Since 11/11/2026 (Raphaël: « les limites que j'inscris dans
