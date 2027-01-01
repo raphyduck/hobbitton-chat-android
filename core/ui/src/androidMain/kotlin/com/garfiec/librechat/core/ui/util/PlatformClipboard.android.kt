@@ -8,6 +8,9 @@ import android.os.Build
 import android.os.PersistableBundle
 import org.koin.core.context.GlobalContext
 
+// The common signature takes no context and its callers do not pass one: injecting one here would
+// change that signature and every caller, so the Android context is read from Koin instead.
+@Suppress("NoGlobalContextAccess")
 actual fun copyToClipboard(text: String, label: String) {
     val context = GlobalContext.get().get<Context>()
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
