@@ -63,7 +63,7 @@
     <string name="engine_settings_notifications">Notifications</string>
     <string name="engine_settings_attention">Sound and notifications</string>
     <string name="engine_settings_attention_hint">When Eva asks you a question, or a reply finishes while you are elsewhere.</string>
-    <string name="engine_settings_urgent">Urgent alerts</string>
+    <string name="engine_settings_urgent">Audible urgent alerts</string>
     <string name="engine_settings_urgent_hint">An urgent alert from Eva rings with the alarm volume. Do Not Disturb still applies.</string>
     <string name="engine_settings_urgent_volume_zero">The alarm volume is at zero: an urgent alert would be silent.</string>
     <string name="engine_settings_urgent_ready">Ready: an urgent alert will ring.</string>

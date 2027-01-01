@@ -371,9 +371,9 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   (11/11/2026, kit #273: the scheduler pushes it, tag `ssh`, `PushKind.SSH`) is notified even with
   the app on screen, on the decisions' channel, and its tap opens the SSH connector's approval
   page in the browser (`PushMessage.link`, an `https:` link only), gone after an hour.
-  Off with the Settings switch. Its own notice is as discreet as Android allows (Raphaël,
+  The service stops when both switches are off. Its own notice is as discreet as Android allows (Raphaël,
   19/10/2026: keep the stream, no Firebase): lowest channel, no badge or sound, hidden on the lock
-     screen, dismissable, and never posted again while the service runs.
+  screen, dismissable, and never posted again while the service runs.
   **Urgent alerts** (01/01/2027, Raphaël): any session can ask for an alert that rings with the alarm
   sound, as an alarm does. The push carries the tag `urgent` and the expiry `exp-<epoch s>`
   (`PushMessage.urgent`, `expiresAtMs`). `shouldRingUrgent` refuses an expired alert, or one older than
@@ -402,8 +402,9 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   **Status** (« Prêt » or one line per problem, each opening its system screen): notifications refused,
   channel silent or below high, alarm volume at zero, Do Not Disturb, and battery optimisation (shown, but
   it does not change `sonne`). Re-read when the screen comes back to the front and after « Tester », which
-  rings a 10 s test through the same ringer. On Samsung, the settings screen adds a note pointing to the
-  app's battery settings.
+  rings a 10 s test through the same ringer. The battery line, and its note that on Samsung the app's
+  battery settings also matter, shows on every phone not exempted from battery optimisation, not only on
+  Samsung; the link opens the app's own screen.
   **Acknowledgement contract**: the app calls `accuser_alerte(id, sonne, motif)` on the scheduler, with
   the id the ntfy server returned for the message (`SchedulerRepository.acknowledgeAlert`: one retry after
   3 s; the failure is logged by class name only, never the content). `sonne=true` means the ring was handed
@@ -411,18 +412,15 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   does not mean that the person heard it. Motifs, in the order checked: `expiree`, `desactivee`,
   `notifications`, `canal`, `volume`, `dnd`, `a_l_ecran`. The endpoint is not in this repository: it is to
   be built in hobbitton-kit, and until it exists the call fails silently, as designed. The Twilio fallback
-  on `sonne=false` is to be confirmed with the kit at the time of it.
-  **Limit of the « prioritaire » mode**: an alert rings only when the phone is not in Do Not Disturb, and
-  Eva does not force the volume or leave Do Not Disturb. « Forcer l'arrêt » (force stop) in Android's app
-  settings stops the app: the push stream and the service do not run, so an alert sent meanwhile does not
-  ring. When the app is opened again, the stream resumes from the last message read; an alert older than
-  10 minutes then arrives silent. (Not verified on a device yet: to check on the phone.)
-- **Spending ceilings** (Settings → Plafonds de dépense, 12/10/2026): the gateway's one capped key
-  per day, per week and over 30 days, read and set through the scheduler's `/plafonds`
-  (`EngineBudgetScreen`). Since 11/11/2026 (Raphaël: « les limites que j'inscris dans
-  l'application Android se rapportent aux deux clés »; kit #274) it covers everything the app, the
-  engine and the scheduler start, the scheduled missions included; only the master key (health
-  check) and the voice agent's own key stay uncapped, and the usage page counts them all.
+  on `sonne=false` is to be confirmed with the kit at the time of it. An alert with `sonne=false` for
+  `canal`, `volume` or `dnd` is still handed to the system: the notice shows, silent or not, and the reason
+  tells the server why it did not ring.
+  **Limit of the « prioritaire » mode**: in total silence (`dnd`), nothing rings. With « alarms only »,
+  the alert rings. In priority mode, whether it rings depends on the alarm setting, which the app does
+  not read: `sonne=true` may then be wrong. « Forcer l'arrêt » (force stop) in Android's app settings stops
+  the app: the push stream and the service do not run, so an alert sent meanwhile does not ring. When the
+  app is opened again, the stream resumes from the last message read; an alert older than 10 minutes then
+  arrives silent. (Not verified on a device yet: to check on the phone.)
   **A session out of budget waits, it is not cut** (07/11/2026, Raphaël's rule; kit #211): the
   scheduler holds every session the gateway refused on a ceiling in pause and resumes it by itself
   once the budget is back (a conversation by a synthetic « continue », a run in its own session),

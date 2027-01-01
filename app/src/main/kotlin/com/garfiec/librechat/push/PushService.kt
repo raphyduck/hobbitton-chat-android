@@ -189,6 +189,11 @@ class PushService : Service() {
      */
     private suspend fun onMessage(message: PushMessage) {
         remember(message.id)
+        // A relay or phone-control demand is handled only while « Son et notifications » is on (01/01/2027):
+        // with it off the service may run for the urgent alerts alone, and must not open a relay by itself.
+        if (message.kind == PushKind.RELAIS_LAN || message.kind == PushKind.TELEPHONE_CONTROLE) {
+            if (!settings.attentionSound.first()) return
+        }
         // A relay demand (09/12/2026) is not a notification to the person: it is answered from its
         // own buttons, or opens by itself on a trusted Wi-Fi (RelaisDemandes.onDemand).
         if (message.kind == PushKind.RELAIS_LAN) {
@@ -255,8 +260,11 @@ class PushService : Service() {
             }
             PushRoute.RING -> {
                 rememberRung(message.id)
+                // The ring is always asked, even when the phone cannot sound (volume at zero, muted channel,
+                // total silence): the notice still shows, and the server hears why it did not ring.
                 val motif = ringMotif()
-                val rang = motif == null && urgentRinger.ring(message)
+                val posted = urgentRinger.ring(message)
+                val rang = posted && motif == null
                 acknowledgeLater(message.id, rang = rang, reason = if (rang) null else motif ?: "notifications")
             }
         }

@@ -154,14 +154,23 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
         val id = urgentId(message.id)
         if (ringing) {
             // The alarm replaces the ordinary notices of its conversation: the same matter, said once.
+            // Other urgent alerts of the conversation stay (01/01/2027): `posted` keeps their ids for
+            // dismissConversation, so they are left out of this withdrawal.
             message.sessionId?.let { sessionId ->
                 manager.cancel(pushId(sessionId))
                 manager.cancel(replyId(sessionId))
-                synchronized(posted) { posted[sessionId]?.forEach(manager::cancel) }
+                val urgentIds = synchronized(urgentPosted) { urgentPosted[sessionId].orEmpty().map(::urgentId).toSet() }
+                synchronized(posted) { posted[sessionId]?.filter { it !in urgentIds }?.forEach(manager::cancel) }
             }
         }
         message.sessionId?.let { sessionId ->
             if (ringing) synchronized(urgentPosted) { urgentPosted.getOrPut(sessionId) { mutableSetOf() } += message.id }
+        }
+        // The lifetime is decided here, once: the ring's ceiling, or the silent repost's (SSH: the request's hour).
+        val lifetime = when {
+            ringing -> URGENT_RING_LIMIT_MS
+            sshLink != null -> SSH_REQUEST_LIFETIME_MS
+            else -> SILENT_LIFETIME_MS
         }
         val posted = post(
             id = id,
@@ -172,7 +181,7 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
             text = message.text,
             conversation = conversation,
             page = sshLink,
-            timeoutMillis = if (sshLink != null) SSH_REQUEST_LIFETIME_MS else null,
+            timeoutMillis = lifetime,
             category = NotificationCompat.CATEGORY_ALARM,
             ringing = ringing,
         )
@@ -236,18 +245,9 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
             .setAutoCancel(true)
             .setContentIntent(page?.let { pageIntent(id, it) } ?: openIntent(id, conversation))
             .apply {
-                if (channel == CHANNEL_URGENT) {
-                    // One timeout per notice: the ring's ceiling (the system stops the sound even if
-                    // the ringer dies), or a silent repost's lifetime (SSH: the request's hour; else a day).
-                    if (ringing) {
-                        setTimeoutAfter(URGENT_RING_LIMIT_MS)
-                    } else {
-                        setSilent(true)
-                        setTimeoutAfter(if (page != null) SSH_REQUEST_LIFETIME_MS else SILENT_LIFETIME_MS)
-                    }
-                } else {
-                    timeoutMillis?.let { setTimeoutAfter(it) }
-                }
+                // One timeout for every channel, set by the caller. An urgent silent repost is silent.
+                timeoutMillis?.let { setTimeoutAfter(it) }
+                if (channel == CHANNEL_URGENT && !ringing) setSilent(true)
             }
             .build()
             .apply {
