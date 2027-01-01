@@ -10,6 +10,8 @@
     <string name="attention_channel_replies_hint">Une réponse s’est terminée pendant que vous étiez ailleurs.</string>
     <string name="attention_channel_decisions">Décisions</string>
     <string name="attention_channel_decisions_hint">Une décision vous attend dans une conversation.</string>
+    <string name="attention_channel_urgent">Alertes urgentes</string>
+    <string name="attention_channel_urgent_hint">Une alerte urgente d'Eva sonne comme une alarme.</string>
     <string name="push_listening">En veille</string>
     <string name="push_channel_listening">Notifications poussées</string>
     <string name="push_channel_listening_hint">Garde ouverte la connexion qui apporte les notifications d’Eva.</string>

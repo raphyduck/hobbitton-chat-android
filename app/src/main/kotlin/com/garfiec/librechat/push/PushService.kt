@@ -15,12 +15,16 @@ import androidx.core.content.ContextCompat
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.R
 import com.garfiec.librechat.attention.AndroidAttentionNotifier
+import com.garfiec.librechat.attention.UrgentRinger
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.common.network.CleartextPolicy
 import com.garfiec.librechat.core.common.network.ConnectivityObserver
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
 import com.garfiec.librechat.core.data.engine.PushKind
+import com.garfiec.librechat.core.data.engine.PushMessage
+import com.garfiec.librechat.core.data.engine.PushRoute
+import com.garfiec.librechat.core.data.engine.pushRoute
 import com.garfiec.librechat.core.data.engine.attentionWatcherRunning
 import com.garfiec.librechat.core.data.engine.demandExpiresAtMs
 import com.garfiec.librechat.core.data.engine.isFreshDemand
@@ -67,6 +71,7 @@ class PushService : Service() {
     private val connectivity: ConnectivityObserver by inject()
     private val portal: PortalSession by inject()
     private val relay: com.garfiec.librechat.relais.AndroidLocalRelay by inject()
+    private val urgentRinger: UrgentRinger by lazy { UrgentRinger(applicationContext, notifier as AndroidAttentionNotifier, scope) }
 
     private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
     private var listening: Job? = null
@@ -176,6 +181,10 @@ class PushService : Service() {
                         }
                         continue
                     }
+                    if (message.urgent) {
+                        scope.launch { handleUrgent(message) }
+                        continue
+                    }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
                         (notifier as? AndroidAttentionNotifier)?.showPush(message)
                     }
@@ -186,6 +195,54 @@ class PushService : Service() {
             connection.disconnect()
         }
         return received
+    }
+
+    /**
+     * An urgent alert (01/01/2027): the route is decided by [pushRoute] from the settings, the
+     * looking state and the ids already handled. Its id is remembered before the sound, so a replay
+     * after a reconnection rings nothing twice. The acknowledgement tells the server what happened.
+     */
+    private suspend fun handleUrgent(message: PushMessage) {
+        val nowMs = System.currentTimeMillis()
+        val urgentOn = settings.urgentAlerts.first()
+        val soundOn = settings.attentionSound.first()
+        val alreadyRung = rungIds().contains(message.id)
+        when (pushRoute(message, soundOn, urgentOn, notifier.inForeground, alreadyRung, nowMs)) {
+            PushRoute.NONE -> Unit
+            PushRoute.ORDINARY -> if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
+                (notifier as? AndroidAttentionNotifier)?.showPush(message)
+            }
+            PushRoute.CHIME -> {
+                rememberRung(message.id)
+                notifier.chime()
+                acknowledge(message.id, rang = false, reason = "a_l_ecran")
+            }
+            PushRoute.SILENT -> {
+                rememberRung(message.id)
+                (notifier as? AndroidAttentionNotifier)?.showUrgent(message, ringing = false)
+                acknowledge(message.id, rang = false, reason = "expiree")
+            }
+            PushRoute.RING -> {
+                rememberRung(message.id)
+                val rang = urgentRinger.ring(message)
+                acknowledge(message.id, rang = rang, reason = if (rang) null else "notifications")
+            }
+        }
+    }
+
+    private suspend fun acknowledge(id: String, rang: Boolean, reason: String?) {
+        scheduler.acknowledgeAlert(id, rang, reason)
+    }
+
+    /** The ids of urgent alerts already handled, newest last, capped at [RUNG_KEEP]. */
+    private fun rungIds(): List<String> =
+        getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_RUNG_IDS, null)
+            ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+
+    /** Written before the sound plays, so a crash mid-ring does not replay it. */
+    private fun rememberRung(id: String) {
+        val kept = (rungIds() + id).distinct().takeLast(RUNG_KEEP)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_RUNG_IDS, kept.joinToString(",")).commit()
     }
 
     private fun since(): String =
@@ -235,6 +292,10 @@ class PushService : Service() {
     companion object {
         private const val PREFS = "push"
         private const val KEY_LAST_ID = "last_id"
+        private const val KEY_RUNG_IDS = "urgent_rung_ids"
+
+        /** How many urgent alerts' ids are kept to refuse a replay (01/01/2027). */
+        private const val RUNG_KEEP = 50
 
         /** A first stream reads back what the last hour published, so nothing just sent is missed. */
         private const val FIRST_SINCE = "1h"
