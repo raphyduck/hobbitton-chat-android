@@ -6,12 +6,6 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.engine.okhttp.OkHttpConfig
-import java.net.InetAddress
-import java.net.Socket
-import java.util.Collections
-import java.util.WeakHashMap
-import java.util.concurrent.TimeUnit
-import javax.net.SocketFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -20,6 +14,12 @@ import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import java.net.InetAddress
+import java.net.Socket
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 actual val networkPlatformModule: Module = module {
     single<HttpClientEngineFactory<*>> { OkHttpWithRoom }
