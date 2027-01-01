@@ -895,26 +895,22 @@ class EngineMissionRepository(
     }
 
     /**
-     * Which connectors a **live** session currently carries, read off the engine.
+     * The scope a **live** session currently carries, read off the engine: its connectors and the
+     * trust level the scheduler recorded for it (D-083), `titulaire` for a conversation this app
+     * declared, `mission` for a scheduled run, null when the scheduler holds nothing for it or could
+     * not be reached.
      *
-     * The screen had no way of knowing: it started from an empty set and only ever learned what the
-     * user ticked in front of it, so a mission launched with nine connectors — by the scheduler, or
-     * from the New-mission sheet — opened its conversation labelled « No connector » while its own
-     * transcript showed it reading mail. Reported 30/08/2026.
+     * The connectors: the screen had no way of knowing them. It started from an empty set and only
+     * ever learned what the user ticked in front of it, so a mission launched with nine connectors —
+     * by the scheduler, or from the New-mission sheet — opened its conversation labelled « No
+     * connector » while its own transcript showed it reading mail. Reported 30/08/2026. Since
+     * 10/11/2026 the scheduler records the direct connectors it wrote the rules from and says them
+     * back; a session whose rules this app wrote before is read off its rules ([connectorsGranted]).
      *
-     * Since 10/11/2026 the scheduler records the direct connectors it wrote the rules from and
-     * says them back; a session whose rules this app wrote before is read off its rules
-     * ([connectorsGranted]).
-     */
-    suspend fun sessionConnectors(sessionId: String): Set<String> = sessionScope(sessionId).connectors
-
-    /**
-     * [sessionConnectors] together with the trust level the scheduler recorded for the session
-     * (D-083): `titulaire` for a conversation this app declared, `mission` for a scheduled run,
-     * null when the scheduler holds nothing for it or could not be reached. The screen lifts a
-     * session that is not at the titulaire's level before the person's first message in it
-     * (24/10/2026: Raphaël answered « Go ssh » in a run and the annuaire refused `ssh-distant`,
-     * forbidden to autonomous missions, because the run still stood at the mission's level).
+     * The screen lifts a session that is not at the titulaire's level before the person's first
+     * message in it (24/10/2026: Raphaël answered « Go ssh » in a run and the annuaire refused
+     * `ssh-distant`, forbidden to autonomous missions, because the run still stood at the mission's
+     * level).
      */
     suspend fun sessionScope(sessionId: String): SessionScopeRead {
         val catalogue = connectors()

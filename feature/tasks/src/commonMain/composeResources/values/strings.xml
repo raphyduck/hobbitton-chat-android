@@ -5,9 +5,6 @@
     <string name="tasks_empty_hint">Ask Eva in a conversation to schedule something recurring or for later.</string>
     <string name="tasks_retry">Retry</string>
     <string name="tasks_stop">Stop</string>
-    <string name="tasks_age_minutes">%1$d min</string>
-    <string name="tasks_age_hours">%1$d h</string>
-    <string name="tasks_age_days">%1$d d</string>
     <string name="tasks_chat_send">Send</string>
     <string name="tasks_chat_back">Back</string>
     <string name="tasks_open_drawer">Open navigation drawer</string>
