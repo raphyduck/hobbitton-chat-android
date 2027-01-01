@@ -75,13 +75,13 @@ class EngineSecureStore(
 
     val tokens: EngineTokenStore = object : EngineTokenStore {
         override suspend fun read(): EngineTokens? {
-            val access = get(KEY_ACCESS) ?: return null
+            val access = stored(KEY_ACCESS) ?: return null
             return EngineTokens(
                 accessToken = access,
-                refreshToken = get(KEY_REFRESH),
+                refreshToken = stored(KEY_REFRESH),
                 // Absent reads as « no known expiry », which the session manager takes at face
                 // value rather than as expired — renewing on every request otherwise.
-                expiresAtEpochSeconds = get(KEY_EXPIRES)?.toLongOrNull(),
+                expiresAtEpochSeconds = stored(KEY_EXPIRES)?.toLongOrNull(),
             )
         }
 
