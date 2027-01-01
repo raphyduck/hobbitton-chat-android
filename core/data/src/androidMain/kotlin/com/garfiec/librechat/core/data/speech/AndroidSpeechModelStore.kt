@@ -155,12 +155,12 @@ class AndroidSpeechModelStore(context: Context, override val model: SpeechModel)
         prefs.edit().remove(idsKey).apply()
         if (bad != null) {
             Logger.w(tag = TAG) { "Speech model ${model.name}: file ${bad.name} did not match its SHA-256: thrown away" }
-            runCatching { manager.remove(*ids.toLongArray()) }
+            removeDownloads(ids)
             dir.listFiles()?.forEach { it.delete() }
             return fail(SpeechModelFailure.CORRUPT)
         }
         model.files.forEach { file -> File(dir, file.name + PART).renameTo(File(dir, file.name)) }
-        runCatching { manager.remove(*ids.toLongArray()) }
+        removeDownloads(ids)
         File(dir, READY_MARK).writeText(model.files.joinToString("\n") { it.sha256 })
         val paths = readyPaths()
         _state.value = if (paths != null) SpeechModelState.Ready(paths) else SpeechModelState.Failed(SpeechModelFailure.STORAGE)
@@ -183,7 +183,17 @@ class AndroidSpeechModelStore(context: Context, override val model: SpeechModel)
         follow = null
         val ids = downloadIds()
         prefs.edit().remove(idsKey).apply()
-        if (ids.isNotEmpty()) runCatching { manager.remove(*ids.toLongArray()) }
+        if (ids.isNotEmpty()) removeDownloads(ids)
+    }
+
+    /**
+     * Asks the download manager to drop these downloads and their files. Its API takes them as a
+     * vararg: the copy is over a few identifiers, and one call for all of them is what the
+     * manager expects (a `remove(id)` per file would be one system call each).
+     */
+    @Suppress("SpreadOperator")
+    private fun removeDownloads(ids: List<Long>) {
+        runCatching { manager.remove(*ids.toLongArray()) }
     }
 
     private fun fail(failure: SpeechModelFailure) {
