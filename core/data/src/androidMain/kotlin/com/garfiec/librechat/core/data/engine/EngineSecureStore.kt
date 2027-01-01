@@ -69,7 +69,7 @@ class EngineSecureStore(
         }
     }
 
-    private suspend fun get(key: String): String? = withContext(ioDispatcher) {
+    private suspend fun stored(key: String): String? = withContext(ioDispatcher) {
         prefs?.getString(key, null) ?: memory[key]
     }
 
