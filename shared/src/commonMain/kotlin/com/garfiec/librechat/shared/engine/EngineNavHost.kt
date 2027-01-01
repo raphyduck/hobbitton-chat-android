@@ -160,7 +160,11 @@ fun EngineNavHost(
                             onMarkRead = viewModel::markRead,
                             onThemeMode = viewModel::setThemeMode,
                             onChatFontSize = viewModel::setChatFontSize,
-                            onUrgentAlerts = { enabled -> viewModel.setUrgentAlerts(enabled) },
+                            onUrgentAlerts = { enabled ->
+                                viewModel.setUrgentAlerts(enabled)
+                                // The alert needs the same notification permission as the sound (01/01/2027).
+                                if (enabled) onRequestNotificationPermission()
+                            },
                             onAttentionSound = { enabled ->
                                 viewModel.setAttentionSound(enabled)
                                 if (enabled) onRequestNotificationPermission()

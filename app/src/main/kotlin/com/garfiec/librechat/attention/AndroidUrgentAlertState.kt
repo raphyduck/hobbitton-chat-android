@@ -1,42 +1,81 @@
 package com.garfiec.librechat.attention
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
-import com.garfiec.librechat.core.data.engine.PushKind
-import com.garfiec.librechat.core.data.engine.PushMessage
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.garfiec.librechat.shared.engine.UrgentAlertProblem
 import com.garfiec.librechat.shared.engine.UrgentAlertState
 
 /**
- * Android's half of [UrgentAlertState]: reads the alarm volume, and posts a test alert through the
- * same channel and ring as a real one (01/01/2027).
+ * Android's half of [UrgentAlertState] (01/01/2027): reads each reason an urgent alert cannot ring,
+ * opens the system screen that fixes it, and rings the test through the same ringer as a real alert.
  */
 class AndroidUrgentAlertState(
     private val context: Context,
     private val ringer: UrgentRinger,
 ) : UrgentAlertState {
 
-    override fun alarmVolumeIsZero(): Boolean {
+    override fun problems(): List<UrgentAlertProblem> = buildList {
+        if (!notificationsAllowed()) add(UrgentAlertProblem.NOTIFICATIONS)
+        if (!channelRings()) add(UrgentAlertProblem.CHANNEL)
+        if (alarmVolumeIsZero()) add(UrgentAlertProblem.VOLUME)
+        if (doNotDisturb()) add(UrgentAlertProblem.DND)
+        if (!batteryExempt()) add(UrgentAlertProblem.BATTERY)
+    }
+
+    override fun openSettings(problem: UrgentAlertProblem) {
+        val intent = when (problem) {
+            UrgentAlertProblem.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            UrgentAlertProblem.CHANNEL -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, AndroidAttentionNotifier.CHANNEL_URGENT)
+            UrgentAlertProblem.VOLUME -> Intent(Settings.ACTION_SOUND_SETTINGS)
+            UrgentAlertProblem.DND -> Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
+            UrgentAlertProblem.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(Uri.parse("package:${context.packageName}"))
+        }
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    override fun testRing(): Boolean = ringer.test()
+
+    private fun notificationsAllowed(): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /** The channel rings when it exists at high importance with a sound. Absent counts as not ringing. */
+    private fun channelRings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val channel = context.getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(AndroidAttentionNotifier.CHANNEL_URGENT) ?: return false
+        return channel.importance >= NotificationManager.IMPORTANCE_HIGH && channel.sound != null
+    }
+
+    private fun alarmVolumeIsZero(): Boolean {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
         return audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0
     }
 
-    override fun testRing(): Boolean {
-        // A local id that no server message can take: the test is never mistaken for a replay.
-        val message = PushMessage(
-            id = "test-${System.currentTimeMillis()}",
-            title = "",
-            text = "",
-            sessionId = null,
-            kind = PushKind.QUESTION,
-            urgent = true,
-            time = System.currentTimeMillis() / 1000,
-            expiresAtMs = System.currentTimeMillis() + URGENT_TEST_LIFETIME_MS,
-        )
-        return ringer.ring(message)
+    private fun doNotDisturb(): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        return manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
     }
 
-    private companion object {
-        /** A test rings as a real alert would: the same ring, then silent, and it expires on its own. */
-        const val URGENT_TEST_LIFETIME_MS = 5 * 60_000L
+    private fun batteryExempt(): Boolean {
+        val power = context.getSystemService(PowerManager::class.java) ?: return true
+        return power.isIgnoringBatteryOptimizations(context.packageName)
     }
 }

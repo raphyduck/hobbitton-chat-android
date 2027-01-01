@@ -49,6 +49,15 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
      */
     private val posted = mutableMapOf<String, MutableSet<Int>>()
 
+    /** The urgent alerts rung per conversation, by message id, while this process lives (01/01/2027). */
+    private val urgentPosted = mutableMapOf<String, MutableSet<String>>()
+
+    /** Whether an urgent alert of [sessionId] is still shown (by the system's own list, not this map). */
+    private fun urgentOpenFor(sessionId: String): Boolean {
+        val ids = synchronized(urgentPosted) { urgentPosted[sessionId].orEmpty().toSet() }
+        return ids.any { urgentShown(it) }
+    }
+
     init {
         createChannels()
     }
@@ -78,6 +87,9 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
     }
 
     override fun showQuestion(conversation: OpenConversation, requestId: String, question: String) {
+        // An urgent alert of the same conversation is still on screen: it already tells the person,
+        // and the ordinary question would only stack a second notice on it (01/01/2027).
+        if (urgentOpenFor(conversation.sessionId)) return
         post(
             id = questionId(requestId),
             channel = CHANNEL_QUESTIONS,
@@ -140,10 +152,23 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
         val sshLink = message.link.takeIf { message.kind == PushKind.SSH }
         val conversation = message.sessionId?.let { OpenConversation(it, title = null) }
         val id = urgentId(message.id)
+        if (ringing) {
+            // The alarm replaces the ordinary notices of its conversation: the same matter, said once.
+            message.sessionId?.let { sessionId ->
+                manager.cancel(pushId(sessionId))
+                manager.cancel(replyId(sessionId))
+                synchronized(posted) { posted[sessionId]?.forEach(manager::cancel) }
+            }
+        }
+        message.sessionId?.let { sessionId ->
+            if (ringing) synchronized(urgentPosted) { urgentPosted.getOrPut(sessionId) { mutableSetOf() } += message.id }
+        }
         val posted = post(
             id = id,
             channel = CHANNEL_URGENT,
-            title = message.title.ifBlank { context.getString(R.string.attention_decision_waiting) },
+            title = message.title.ifBlank {
+                context.getString(if (sshLink != null) R.string.attention_ssh_waiting else R.string.attention_question)
+            },
             text = message.text,
             conversation = conversation,
             page = sshLink,
@@ -155,7 +180,7 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
     }
 
     /** Withdraws an urgent alert's notification, from the ringer or the acknowledgement. */
-    fun cancelUrgent(messageId: String) = manager.cancel(urgentId(messageId))
+    override fun cancelUrgent(messageId: String) = manager.cancel(urgentId(messageId))
 
     /** Whether an urgent alert's notification is still shown: gone is the person's acknowledgement. */
     override fun urgentShown(messageId: String): Boolean {
@@ -211,11 +236,17 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
             .setAutoCancel(true)
             .setContentIntent(page?.let { pageIntent(id, it) } ?: openIntent(id, conversation))
             .apply {
-                timeoutMillis?.let { setTimeoutAfter(it) }
-                // An urgent alert rings with its channel's sound, bounded by a timeout so it stops
-                // even if the process dies; reposted silent, it does not ring again.
                 if (channel == CHANNEL_URGENT) {
-                    if (ringing) setTimeoutAfter(URGENT_RING_LIMIT_MS) else setSilent(true)
+                    // One timeout per notice: the ring's ceiling (the system stops the sound even if
+                    // the ringer dies), or a silent repost's lifetime (SSH: the request's hour; else a day).
+                    if (ringing) {
+                        setTimeoutAfter(URGENT_RING_LIMIT_MS)
+                    } else {
+                        setSilent(true)
+                        setTimeoutAfter(if (page != null) SSH_REQUEST_LIFETIME_MS else SILENT_LIFETIME_MS)
+                    }
+                } else {
+                    timeoutMillis?.let { setTimeoutAfter(it) }
                 }
             }
             .build()
@@ -355,6 +386,9 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
 
         /** How long the SSH connector keeps a request waiting: its notification goes with it. */
         private const val SSH_REQUEST_LIFETIME_MS = 60 * 60_000L
+
+        /** How long a silent urgent repost stays until the person handles it (01/01/2027). */
+        private const val SILENT_LIFETIME_MS = 24 * 60 * 60_000L
 
         /**
          * The conversation a notification's intent names, or null for any other intent. The

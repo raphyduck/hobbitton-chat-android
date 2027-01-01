@@ -21,14 +21,15 @@ import com.garfiec.librechat.core.common.network.CleartextPolicy
 import com.garfiec.librechat.core.common.network.ConnectivityObserver
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
+import com.garfiec.librechat.core.data.engine.AttentionSignals
 import com.garfiec.librechat.core.data.engine.PushKind
 import com.garfiec.librechat.core.data.engine.PushMessage
 import com.garfiec.librechat.core.data.engine.PushRoute
-import com.garfiec.librechat.core.data.engine.pushRoute
 import com.garfiec.librechat.core.data.engine.attentionWatcherRunning
 import com.garfiec.librechat.core.data.engine.demandExpiresAtMs
 import com.garfiec.librechat.core.data.engine.isFreshDemand
 import com.garfiec.librechat.core.data.engine.parsePushLine
+import com.garfiec.librechat.core.data.engine.pushRoute
 import com.garfiec.librechat.core.data.engine.shouldNotifyPush
 import com.garfiec.librechat.core.data.portal.PortalSession
 import com.garfiec.librechat.core.data.relais.parseControlDemand
@@ -36,11 +37,15 @@ import com.garfiec.librechat.core.data.relais.parseRelayDemand
 import com.garfiec.librechat.core.data.scheduler.SchedulerRepository
 import com.garfiec.librechat.core.model.scheduler.PushChannel
 import com.garfiec.librechat.relais.RelaisDemandes
+import com.garfiec.librechat.shared.engine.UrgentAlertProblem
+import com.garfiec.librechat.shared.engine.UrgentAlertState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -73,6 +78,8 @@ class PushService : Service() {
     private val relay: com.garfiec.librechat.relais.AndroidLocalRelay by inject()
     private val androidNotifier: AndroidAttentionNotifier by inject()
     private val urgentRinger: UrgentRinger by inject()
+    private val signals: AttentionSignals by inject()
+    private val urgentState: UrgentAlertState by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
     private var listening: Job? = null
@@ -94,9 +101,14 @@ class PushService : Service() {
         if (listening?.isActive != true) {
             goForeground()
             listening = scope.launch { listen() }
-            // The Settings switch turned off cuts the stream at once, where the loop used to see
+            // The service lives while either switch is on: « Son et notifications » or « Alertes urgentes
+            // sonores » (01/01/2027). Turning both off cuts the stream at once, where the loop used to see
             // it at the next drop only, hours later on a quiet topic.
-            scope.launch { settings.attentionSound.collect { on -> if (!on) current?.disconnect() } }
+            scope.launch {
+                combine(settings.attentionSound, settings.urgentAlerts) { sound, urgent -> sound || urgent }
+                    .distinctUntilChanged()
+                    .collect { on -> if (!on) current?.disconnect() }
+            }
         }
         return START_STICKY
     }
@@ -111,7 +123,7 @@ class PushService : Service() {
     private suspend fun listen() {
         var wait = FIRST_RETRY_MS
         while (scope.isActive) {
-            if (!settings.attentionSound.first()) {
+            if (!settings.attentionSound.first() && !settings.urgentAlerts.first()) {
                 stopSelf()
                 return
             }
@@ -139,7 +151,7 @@ class PushService : Service() {
     }
 
     /** One connection to the topic's stream, until it drops. True if anything came through. */
-    private fun follow(channel: PushChannel): Boolean {
+    private suspend fun follow(channel: PushChannel): Boolean {
         val address = channel.streamUrl(since())
         // Off the Ktor clients and their cleartext guard: the same rule by hand (26/10/2026), and
         // no redirection followed, which could carry the topic to another host.
@@ -159,36 +171,7 @@ class PushService : Service() {
                 for (line in lines) {
                     received = true
                     val message = parsePushLine(line) ?: continue
-                    remember(message.id)
-                    // A relay demand (09/12/2026) is not a notification to the person: it is answered
-                    // from its own buttons, or opens by itself on a trusted Wi-Fi (RelaisDemandes.onDemand).
-                    if (message.kind == PushKind.RELAIS_LAN) {
-                        // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
-                        if (isFreshDemand(message.time, System.currentTimeMillis())) {
-                            val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L // la date est connue ici
-                            parseRelayDemand(message.text, message.click)?.let {
-                                RelaisDemandes.onDemand(applicationContext, relay, it, expiresAtMs, scope)
-                            }
-                        }
-                        continue
-                    }
-                    // Un contrôle du téléphone (protocole 2) : jamais ouvert seul, il attend la réponse de la personne.
-                    if (message.kind == PushKind.TELEPHONE_CONTROLE) {
-                        if (isFreshDemand(message.time, System.currentTimeMillis())) {
-                            val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L
-                            parseControlDemand(message.text, message.click)?.let {
-                                RelaisDemandes.onControlDemand(applicationContext, it, expiresAtMs)
-                            }
-                        }
-                        continue
-                    }
-                    if (message.urgent) {
-                        scope.launch { handleUrgent(message) }
-                        continue
-                    }
-                    if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
-                        androidNotifier.showPush(message)
-                    }
+                    onMessage(message)
                 }
             }
         } finally {
@@ -199,16 +182,63 @@ class PushService : Service() {
     }
 
     /**
-     * An urgent alert (01/01/2027): the route is decided by [pushRoute] from the settings, the
-     * looking state and the ids already handled. Its id is remembered before the sound, so a replay
-     * after a reconnection rings nothing twice. The acknowledgement tells the server what happened.
+     * One message of the stream, in the order it arrived (01/01/2027): read, remembered, routed. A
+     * relay or phone-control demand is answered by its own flow; an urgent alert goes to
+     * [handleUrgent]; the others are ordinary notices. `remember` comes first, so a reconnection
+     * replays nothing already read.
+     */
+    private suspend fun onMessage(message: PushMessage) {
+        remember(message.id)
+        // A relay demand (09/12/2026) is not a notification to the person: it is answered from its
+        // own buttons, or opens by itself on a trusted Wi-Fi (RelaisDemandes.onDemand).
+        if (message.kind == PushKind.RELAIS_LAN) {
+            // Une demande trop vieille (rejouée à la reconnexion) ou sans date n'est pas affichée (point 8).
+            if (isFreshDemand(message.time, System.currentTimeMillis())) {
+                val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L // la date est connue ici
+                parseRelayDemand(message.text, message.click)?.let {
+                    RelaisDemandes.onDemand(applicationContext, relay, it, expiresAtMs, scope)
+                }
+            }
+            return
+        }
+        // Un contrôle du téléphone (protocole 2) : jamais ouvert seul, il attend la réponse de la personne.
+        if (message.kind == PushKind.TELEPHONE_CONTROLE) {
+            if (isFreshDemand(message.time, System.currentTimeMillis())) {
+                val expiresAtMs = demandExpiresAtMs(message.time) ?: 0L
+                parseControlDemand(message.text, message.click)?.let {
+                    RelaisDemandes.onControlDemand(applicationContext, it, expiresAtMs)
+                }
+            }
+            return
+        }
+        if (message.urgent) {
+            handleUrgent(message)
+            return
+        }
+        if (settings.attentionSound.first() && shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
+            androidNotifier.showPush(message)
+        }
+    }
+
+    /**
+     * An urgent alert (01/01/2027): the route is decided by [pushRoute] from the two settings, the
+     * looking state and the ids already handled. The id is remembered before the sound plays, so a
+     * replay after a reconnection rings nothing twice. Read, remembered and routed here, in the order
+     * of the stream; only the acknowledgement goes to its own job, so the stream never waits for the
+     * server. Every urgent alert not already handled is acknowledged, silenced or not.
      */
     private suspend fun handleUrgent(message: PushMessage) {
         val nowMs = System.currentTimeMillis()
-        val urgentOn = settings.urgentAlerts.first()
         val soundOn = settings.attentionSound.first()
+        val urgentOn = settings.urgentAlerts.first()
         val alreadyRung = rungIds().contains(message.id)
-        when (pushRoute(message, soundOn, urgentOn, notifier.inForeground, alreadyRung, nowMs)) {
+        if (!urgentOn && !alreadyRung) {
+            // The alarm switch is off: the alert is not rung, and the server is told so (01/01/2027).
+            rememberRung(message.id)
+            acknowledgeLater(message.id, rang = false, reason = "desactivee")
+        }
+        val looking = message.sessionId?.let(signals::looking) ?: false
+        when (pushRoute(message, soundOn, urgentOn, looking, alreadyRung, nowMs)) {
             PushRoute.NONE -> Unit
             PushRoute.ORDINARY -> if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
                 androidNotifier.showPush(message)
@@ -216,23 +246,41 @@ class PushService : Service() {
             PushRoute.CHIME -> {
                 rememberRung(message.id)
                 notifier.chime()
-                acknowledge(message.id, rang = false, reason = "a_l_ecran")
+                acknowledgeLater(message.id, rang = false, reason = "a_l_ecran")
             }
             PushRoute.SILENT -> {
                 rememberRung(message.id)
                 androidNotifier.showUrgent(message, ringing = false)
-                acknowledge(message.id, rang = false, reason = "expiree")
+                acknowledgeLater(message.id, rang = false, reason = "expiree")
             }
             PushRoute.RING -> {
                 rememberRung(message.id)
-                val rang = urgentRinger.ring(message)
-                acknowledge(message.id, rang = rang, reason = if (rang) null else "notifications")
+                val motif = ringMotif()
+                val rang = motif == null && urgentRinger.ring(message)
+                acknowledgeLater(message.id, rang = rang, reason = if (rang) null else motif ?: "notifications")
             }
         }
     }
 
-    private suspend fun acknowledge(id: String, rang: Boolean, reason: String?) {
-        scheduler.acknowledgeAlert(id, rang, reason)
+    /**
+     * The reason an urgent alert cannot sound, in the order the person can act on it (01/01/2027):
+     * notifications refused, the channel muted or silent, the alarm volume at zero, Do Not Disturb.
+     * Null when the phone can ring. Read from the same [UrgentAlertState] the settings screen uses.
+     */
+    private fun ringMotif(): String? {
+        val problems = urgentState.problems()
+        return when {
+            UrgentAlertProblem.NOTIFICATIONS in problems -> "notifications"
+            UrgentAlertProblem.CHANNEL in problems -> "canal"
+            UrgentAlertProblem.VOLUME in problems -> "volume"
+            UrgentAlertProblem.DND in problems -> "dnd"
+            else -> null
+        }
+    }
+
+    /** The acknowledgement, in its own job: the stream never waits for the server to answer. */
+    private fun acknowledgeLater(id: String, rang: Boolean, reason: String?) {
+        scope.launch { scheduler.acknowledgeAlert(id, rang, reason) }
     }
 
     /** The ids of urgent alerts already handled, newest last, capped at [RUNG_KEEP]. */

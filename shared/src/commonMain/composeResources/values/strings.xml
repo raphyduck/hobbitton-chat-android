@@ -66,6 +66,11 @@
     <string name="engine_settings_urgent">Urgent alerts</string>
     <string name="engine_settings_urgent_hint">An urgent alert from Eva rings with the alarm volume. Do Not Disturb still applies.</string>
     <string name="engine_settings_urgent_volume_zero">The alarm volume is at zero: an urgent alert would be silent.</string>
+    <string name="engine_settings_urgent_ready">Ready: an urgent alert will ring.</string>
+    <string name="engine_settings_urgent_notifications">Notifications are refused for Eva: an urgent alert cannot show. Fix it.</string>
+    <string name="engine_settings_urgent_channel">The urgent channel is silent or below high: an urgent alert would not ring. Fix it.</string>
+    <string name="engine_settings_urgent_dnd">Do Not Disturb hides everything: an urgent alert would be silent. Fix it.</string>
+    <string name="engine_settings_urgent_battery">Battery optimisation may stop Eva in the background. On Samsung, also check the app's battery settings.</string>
     <string name="engine_settings_urgent_test">Test</string>
     <string name="engine_settings_dictation">Dictation</string>
     <string name="engine_settings_local_dictation">Dictation on the phone</string>
