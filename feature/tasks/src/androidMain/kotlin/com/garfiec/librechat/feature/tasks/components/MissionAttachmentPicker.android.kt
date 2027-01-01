@@ -14,11 +14,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.feature.tasks.util.StagedAttachment
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The system photo picker — photos and, since 02/10/2026, videos — feeding [StagedAttachment]s. A

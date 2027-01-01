@@ -115,7 +115,9 @@ class AndroidAppLockStore(context: Context) : AppLockStore {
 /** The in-memory fallback's editor: the few calls the store makes, kept in [values]. */
 private class MemoryEditor(private val values: MutableMap<String, Any>) : SharedPreferences.Editor {
     override fun putString(key: String, value: String?) = apply { if (value == null) values.remove(key) else values[key] = value }
-    override fun putStringSet(key: String, value: MutableSet<String>?) = apply { if (value == null) values.remove(key) else values[key] = value }
+    override fun putStringSet(key: String, value: MutableSet<String>?) = apply {
+        if (value == null) values.remove(key) else values[key] = value
+    }
     override fun putInt(key: String, value: Int) = apply { values[key] = value }
     override fun putLong(key: String, value: Long) = apply { values[key] = value }
     override fun putFloat(key: String, value: Float) = apply { values[key] = value }

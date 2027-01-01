@@ -113,6 +113,8 @@ val engineModule: Module = module {
      * account-switch barrier. Pointing it at the engine would send the chat's session to a host
      * that has no idea what to do with it, and not the one credential the engine's edge wants.
      */
+    // The qualifier is a constant, not a `named(...)`: the rule reads only that form.
+    @Suppress("MissingScopedDependencyQualifier")
     single(KoinQualifiers.Engine) { portalServiceClient(PortalService.ENGINE) }
 
     single { AgentEngineApi(get(KoinQualifiers.Engine)) }
@@ -170,6 +172,8 @@ val engineModule: Module = module {
      * The cache itself lives in `hobbittonDataModule`; here is where it is told there is somewhere
      * to fetch from.
      */
+    // Two distinct types, ModelPriceSource here and ChatBudgetSource below: the rule takes the `get` of both bodies for one same type.
+    @Suppress("MissingScopedDependencyQualifier")
     single<ModelPriceSource> { get<SchedulerRepository>() }
 
     /** The conversations' ceilings, set from Settings (12/10/2026): the scheduler's `/plafonds`. */
@@ -289,6 +293,8 @@ val engineModule: Module = module {
  * One client of a service behind the portal, as [portalService] configures it: the same plugins,
  * the same timeouts, the bearer of the one [PortalSession], scoped to [service]'s own address.
  */
+// An extension of Scope, called only from the two single above (the Engine and Scheduler clients).
+@Suppress("NoGetOutsideModuleDefinition")
 private fun Scope.portalServiceClient(service: PortalService): HttpClient {
     val settings = get<EngineSettingsStore>()
     val session = get<PortalSession>()

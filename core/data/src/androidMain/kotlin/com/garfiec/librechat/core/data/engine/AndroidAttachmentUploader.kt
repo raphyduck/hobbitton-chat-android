@@ -5,12 +5,12 @@ import android.net.Uri
 import com.garfiec.librechat.core.common.network.CleartextPolicy
 import com.garfiec.librechat.core.data.hexDigest
 import com.garfiec.librechat.core.network.api.SchedulerApi
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.withContext
 
 /**
  * The phone's side of the deposit: a ticket from the scheduler, then the bytes streamed from the

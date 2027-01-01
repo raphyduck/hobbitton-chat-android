@@ -58,7 +58,7 @@ private class AndroidBiometrics(private val activity: FragmentActivity) : Biomet
         val cipher = try {
             val key = keyStore().getKey(ALIAS, null) as? SecretKey ?: return onResult(BiometricOutcome.INVALIDATED)
             Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
-        } catch (e: KeyPermanentlyInvalidatedException) {
+        } catch (expected: KeyPermanentlyInvalidatedException) {
             Logger.i { "Lock: the phone's fingerprints changed, the fingerprint is off" }
             forget()
             return onResult(BiometricOutcome.INVALIDATED)
