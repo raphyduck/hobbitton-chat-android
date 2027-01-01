@@ -200,6 +200,24 @@ class SchedulerApi(
     }
 
     /**
+     * Tells the scheduler what the phone did with an urgent alert (01/01/2027): [id] is ntfy's id
+     * of the message, [rang] whether the notification was posted with the alarm conditions
+     * readable, [reason] why not (`expiree`, `desactivee`, `notifications`, `canal`, `volume`,
+     * `dnd`, `a_l_ecran`). Idempotent on the server. Not raised: a tool the kit does not have yet
+     * must not break the stream, so the caller logs the failure without its content.
+     */
+    suspend fun acknowledgeAlert(id: String, rang: Boolean, reason: String?) {
+        callTool(
+            "accuser_alerte",
+            buildJsonObject {
+                put("id", id)
+                put("sonne", rang)
+                reason?.let { put("motif", it) }
+            },
+        )
+    }
+
+    /**
      * Which providers answer right now.
      *
      * **This performs a real call to every model in the catalogue.** Measured server-side on

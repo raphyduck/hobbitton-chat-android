@@ -97,6 +97,16 @@ class SettingsDataStore(
     }
 
     /**
+     * The alarm sound of an urgent alert (01/01/2027), on unless switched off in Settings: an
+     * alert the scheduler marks urgent rings even while the notification sound is off.
+     */
+    val urgentAlerts: Flow<Boolean> = dataStore.data.map { prefs -> prefs[KEY_URGENT_ALERTS] ?: true }
+
+    suspend fun setUrgentAlerts(enabled: Boolean) {
+        dataStore.edit { it[KEY_URGENT_ALERTS] = enabled }
+    }
+
+    /**
      * The composer's mic heard by the phone's own speech recognition (19/10/2026), ON by default
      * (Raphaël, 26/10/2026: « la transcription en local, ce qui est le défaut que je veux »). It
      * must listen without a break until the tap on stop (same day: « il faut absolument qu'il
@@ -161,6 +171,7 @@ class SettingsDataStore(
         private val KEY_SELECTED_LANGUAGE = stringPreferencesKey("selected_language")
         private val KEY_CHAT_FONT_SIZE = stringPreferencesKey("chat_font_size")
         private val KEY_ATTENTION_SOUND = booleanPreferencesKey("attention_sound")
+        private val KEY_URGENT_ALERTS = booleanPreferencesKey("urgent_alerts")
         private val KEY_LOCAL_DICTATION = booleanPreferencesKey("dictation_on_phone")
         private val KEY_DEFAULT_CHAT_MODEL = stringPreferencesKey("default_chat_model")
         private val KEY_RELAY_TRUSTED_WIFI = stringSetPreferencesKey("relay_trusted_wifi")

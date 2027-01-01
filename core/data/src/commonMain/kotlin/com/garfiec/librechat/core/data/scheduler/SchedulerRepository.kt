@@ -55,6 +55,15 @@ class SchedulerRepository(
     }
 
     /**
+     * Tells the scheduler what the phone did with an urgent alert (01/01/2027). Never raised and
+     * never logged with its content: a kit without the tool yet must not break the push stream.
+     */
+    suspend fun acknowledgeAlert(id: String, rang: Boolean, reason: String?) {
+        if (!isConfigured()) return
+        runCatching { api.acknowledgeAlert(id, rang, reason) }
+    }
+
+    /**
      * Where the server publishes its push notifications (19/10/2026), or null: no scheduler, a
      * scheduler without the route or without ntfy, or one that cannot be reached right now.
      */
