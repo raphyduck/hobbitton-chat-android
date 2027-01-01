@@ -19,9 +19,11 @@ class DetektConventionPlugin : Plugin<Project> {
                 // Sans cible iOS (D-079), un module KMP n'a plus de compilation
                 // « metadata », donc plus de tâche detektMetadataCommonMain : la
                 // tâche `detekt` ne lirait que src/main. commonMain est ajouté
-                // ici pour garder la couverture d'avant.
+                // ici pour garder la couverture d'avant. src/androidMain/kotlin y
+                // est aussi : sans lui, detekt ne lisait pas le code Android des
+                // modules KMP (le lot d'allègement, PR #209, le mesure).
                 source.setFrom(
-                    "src/main/java", "src/main/kotlin", "src/commonMain/kotlin",
+                    "src/main/java", "src/main/kotlin", "src/commonMain/kotlin", "src/androidMain/kotlin",
                 )
             }
 
