@@ -63,6 +63,8 @@
     <string name="engine_settings_notifications">Notifications</string>
     <string name="engine_settings_attention">Sound and notifications</string>
     <string name="engine_settings_attention_hint">When Eva asks you a question, or a reply finishes while you are elsewhere.</string>
+    <string name="engine_settings_urgent">Urgent alerts</string>
+    <string name="engine_settings_urgent_hint">An urgent alert from Eva rings with the alarm volume. Do Not Disturb still applies.</string>
     <string name="engine_settings_dictation">Dictation</string>
     <string name="engine_settings_local_dictation">Dictation on the phone</string>
     <string name="engine_settings_local_dictation_hint">On (default), the phone itself hears you and shows the words as you speak, listening without a break until you tap stop: with the Parakeet model below once downloaded, else with Android's own recognition (Android 13 or later). Off, the mic records until you tap stop and the server transcribes the whole take.</string>

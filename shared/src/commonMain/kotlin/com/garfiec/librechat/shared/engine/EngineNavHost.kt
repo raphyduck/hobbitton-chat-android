@@ -88,6 +88,7 @@ fun EngineNavHost(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val addresses by viewModel.addresses.collectAsStateWithLifecycle()
     val attentionSound by viewModel.attentionSound.collectAsStateWithLifecycle()
+    val urgentAlerts by viewModel.urgentAlerts.collectAsStateWithLifecycle()
     val localDictation by viewModel.localDictation.collectAsStateWithLifecycle()
     val chatFontSize by viewModel.chatFontSize.collectAsStateWithLifecycle()
     val defaultChatModel by viewModel.defaultChatModel.collectAsStateWithLifecycle()
@@ -133,6 +134,7 @@ fun EngineNavHost(
                                 themeMode = themeMode,
                                 addresses = addresses,
                                 attentionSound = attentionSound,
+                                urgentAlerts = urgentAlerts,
                                 localDictation = localDictation,
                                 chatFontSize = chatFontSize,
                                 account = account,
@@ -158,6 +160,7 @@ fun EngineNavHost(
                             onMarkRead = viewModel::markRead,
                             onThemeMode = viewModel::setThemeMode,
                             onChatFontSize = viewModel::setChatFontSize,
+                            onUrgentAlerts = { enabled -> viewModel.setUrgentAlerts(enabled) },
                             onAttentionSound = { enabled ->
                                 viewModel.setAttentionSound(enabled)
                                 if (enabled) onRequestNotificationPermission()
@@ -208,6 +211,7 @@ private fun EngineMainLayout(
     onThemeMode: (ThemeMode) -> Unit,
     onChatFontSize: (ChatFontSize) -> Unit,
     onAttentionSound: (Boolean) -> Unit,
+    onUrgentAlerts: (Boolean) -> Unit,
     onLocalDictation: (Boolean) -> Unit,
     onDefaultModel: (String?) -> Unit,
     onLanguage: (AppLanguage) -> Unit,
@@ -419,6 +423,7 @@ private fun EngineMainLayout(
                     onThemeMode = onThemeMode,
                     onChatFontSize = onChatFontSize,
                     onAttentionSound = onAttentionSound,
+                    onUrgentAlerts = onUrgentAlerts,
                     onLocalDictation = onLocalDictation,
                     onDefaultModel = onDefaultModel,
                     onLanguage = onLanguage,

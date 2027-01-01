@@ -93,6 +93,8 @@ import com.garfiec.librechat.shared.resources.engine_settings_appearance
 import com.garfiec.librechat.shared.resources.engine_settings_assistant
 import com.garfiec.librechat.shared.resources.engine_settings_attention
 import com.garfiec.librechat.shared.resources.engine_settings_attention_hint
+import com.garfiec.librechat.shared.resources.engine_settings_urgent
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_hint
 import com.garfiec.librechat.shared.resources.engine_settings_back
 import com.garfiec.librechat.shared.resources.engine_settings_budget
 import com.garfiec.librechat.shared.resources.engine_settings_budget_hint
@@ -162,6 +164,8 @@ data class EngineSettingsUiState(
     val addresses: EngineAccess? = null,
     /** A question or a finished reply rings and notifies (03/10/2026). */
     val attentionSound: Boolean = true,
+    /** Urgent alerts ring as an alarm, separate from the ordinary sound (01/01/2027). */
+    val urgentAlerts: Boolean = true,
     /** The mic heard by the phone itself rather than the scheduler (19/10/2026). */
     val localDictation: Boolean = false,
     /** The conversation's text size (lot 4, 10/10/2026). */
@@ -201,6 +205,7 @@ internal fun EngineSettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onAttentionSound: (Boolean) -> Unit = {},
+    onUrgentAlerts: (Boolean) -> Unit = {},
     onLocalDictation: (Boolean) -> Unit = {},
     onChatFontSize: (ChatFontSize) -> Unit = {},
     onOpenBudget: () -> Unit = {},
@@ -243,6 +248,7 @@ internal fun EngineSettingsScreen(
             onThemeMode = onThemeMode,
             onChatFontSize = onChatFontSize,
             onAttentionSound = onAttentionSound,
+            onUrgentAlerts = onUrgentAlerts,
             onLocalDictation = onLocalDictation,
             onLanguage = onLanguage,
             onPickModel = { pickModel = true },
@@ -372,6 +378,7 @@ private fun SettingsBody(
     onThemeMode: (ThemeMode) -> Unit,
     onChatFontSize: (ChatFontSize) -> Unit,
     onAttentionSound: (Boolean) -> Unit,
+    onUrgentAlerts: (Boolean) -> Unit,
     onLocalDictation: (Boolean) -> Unit,
     onLanguage: (AppLanguage) -> Unit,
     onPickModel: () -> Unit,
@@ -430,6 +437,14 @@ private fun SettingsBody(
                 checked = state.attentionSound,
                 onCheckedChange = onAttentionSound,
                 modifier = Modifier.testTag("settings_attention_sound"),
+            )
+            ToggleRow(
+                icon = Icons.Outlined.NotificationsActive,
+                headline = stringResource(Res.string.engine_settings_urgent),
+                supporting = stringResource(Res.string.engine_settings_urgent_hint),
+                checked = state.urgentAlerts,
+                onCheckedChange = onUrgentAlerts,
+                modifier = Modifier.testTag("settings_urgent_alerts"),
             )
         }
         Spacer(Modifier.height(GROUP_GAP))

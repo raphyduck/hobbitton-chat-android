@@ -71,7 +71,8 @@ class PushService : Service() {
     private val connectivity: ConnectivityObserver by inject()
     private val portal: PortalSession by inject()
     private val relay: com.garfiec.librechat.relais.AndroidLocalRelay by inject()
-    private val urgentRinger: UrgentRinger by lazy { UrgentRinger(applicationContext, notifier as AndroidAttentionNotifier, scope) }
+    private val androidNotifier: AndroidAttentionNotifier by inject()
+    private val urgentRinger: UrgentRinger by inject()
 
     private val scope = CoroutineScope(SupervisorJob() + AppThreads.io)
     private var listening: Job? = null
@@ -186,7 +187,7 @@ class PushService : Service() {
                         continue
                     }
                     if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
-                        (notifier as? AndroidAttentionNotifier)?.showPush(message)
+                        androidNotifier.showPush(message)
                     }
                 }
             }
@@ -210,7 +211,7 @@ class PushService : Service() {
         when (pushRoute(message, soundOn, urgentOn, notifier.inForeground, alreadyRung, nowMs)) {
             PushRoute.NONE -> Unit
             PushRoute.ORDINARY -> if (shouldNotifyPush(message.kind, notifier.inForeground, attentionWatcherRunning)) {
-                (notifier as? AndroidAttentionNotifier)?.showPush(message)
+                androidNotifier.showPush(message)
             }
             PushRoute.CHIME -> {
                 rememberRung(message.id)
@@ -219,7 +220,7 @@ class PushService : Service() {
             }
             PushRoute.SILENT -> {
                 rememberRung(message.id)
-                (notifier as? AndroidAttentionNotifier)?.showUrgent(message, ringing = false)
+                androidNotifier.showUrgent(message, ringing = false)
                 acknowledge(message.id, rang = false, reason = "expiree")
             }
             PushRoute.RING -> {
