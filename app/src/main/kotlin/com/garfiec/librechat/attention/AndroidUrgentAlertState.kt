@@ -22,6 +22,11 @@ import com.garfiec.librechat.shared.engine.UrgentAlertState
 class AndroidUrgentAlertState(
     private val context: Context,
     private val ringer: UrgentRinger,
+    // The seam for the tests: Robolectric guards the real setter, so a test pins the filter here.
+    private val interruptionFilter: () -> Int = {
+        context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
+            ?: NotificationManager.INTERRUPTION_FILTER_ALL
+    },
 ) : UrgentAlertState {
 
     override fun problems(): List<UrgentAlertProblem> = buildList {
@@ -41,7 +46,9 @@ class AndroidUrgentAlertState(
                 .putExtra(Settings.EXTRA_CHANNEL_ID, AndroidAttentionNotifier.CHANNEL_URGENT)
             UrgentAlertProblem.VOLUME -> Intent(Settings.ACTION_SOUND_SETTINGS)
             UrgentAlertProblem.DND -> Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS)
-            UrgentAlertProblem.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            // The app's own screen: the battery setting lives there. Asking for the exemption directly
+            // needs a permission the manifest does not declare, so the link would do nothing.
+            UrgentAlertProblem.BATTERY -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                 .setData(Uri.parse("package:${context.packageName}"))
         }
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -70,8 +77,7 @@ class AndroidUrgentAlertState(
     }
 
     private fun doNotDisturb(): Boolean {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        return manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
+        return interruptionFilter() == NotificationManager.INTERRUPTION_FILTER_NONE
     }
 
     private fun batteryExempt(): Boolean {

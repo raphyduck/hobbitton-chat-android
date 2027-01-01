@@ -39,6 +39,12 @@ android {
         buildConfig = true
     }
 
+    // Robolectric runs the alert notifier and the urgent-alert reading on the JVM (01/01/2027): it needs
+    // the resources (channel and notice strings) the app ships.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     // sherpa-onnx ships its native libraries for four ABIs, some 30 MB each: the dictation's
     // model (671 MB) only makes sense on a 64-bit phone, so the 32-bit ones stay out (11/11/2026).
     // x86_64 stays for the emulator. A phone without them is not offered the model (`SpeechModelStore.supported`).
@@ -77,6 +83,8 @@ dependencies {
     // The local relay (09/12/2026): its WebSocket runs on OkHttp, which this brings in (okhttp3 5.3.2).
     implementation(libs.ktor.client.okhttp)
     implementation(libs.kermit)
+
+    testImplementation(libs.robolectric)
 
     debugImplementation(libs.leakcanary)
 }

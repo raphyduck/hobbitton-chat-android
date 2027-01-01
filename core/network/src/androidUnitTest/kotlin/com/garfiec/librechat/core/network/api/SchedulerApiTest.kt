@@ -442,4 +442,40 @@ class SchedulerApiTest {
         // refused. Swallowing it would leave a button that does nothing visible.
         assertThat(answer).contains("ses_y")
     }
+
+    /** 01/01/2027: the ack carries the id, whether it rang, and the reason when it did not. */
+    @Test
+    fun `acknowledging an alert sends its id, its outcome and its reason`() = runTest {
+        lateinit var sent: String
+        val api = schedulerApi(MockEngine { request ->
+            sent = String(request.body.toByteArray())
+            respond(content = envelope("ok"), headers = jsonHeaders())
+        })
+
+        api.acknowledgeAlert("ntfy_1", rang = false, reason = "volume")
+
+        val params = json.parseToJsonElement(sent).jsonObject.getValue("params").jsonObject
+        assertThat(params.getValue("name").jsonPrimitive.content).isEqualTo("accuser_alerte")
+        val arguments = params.getValue("arguments").jsonObject
+        assertThat(arguments.getValue("id").jsonPrimitive.content).isEqualTo("ntfy_1")
+        assertThat(arguments.getValue("sonne").jsonPrimitive.content).isEqualTo("false")
+        assertThat(arguments.getValue("motif").jsonPrimitive.content).isEqualTo("volume")
+    }
+
+    /** A ring that went through has no reason: the key is left out, not sent as null. */
+    @Test
+    fun `an alert that rang sends no reason`() = runTest {
+        lateinit var sent: String
+        val api = schedulerApi(MockEngine { request ->
+            sent = String(request.body.toByteArray())
+            respond(content = envelope("ok"), headers = jsonHeaders())
+        })
+
+        api.acknowledgeAlert("ntfy_2", rang = true, reason = null)
+
+        val arguments = json.parseToJsonElement(sent).jsonObject
+            .getValue("params").jsonObject.getValue("arguments").jsonObject
+        assertThat(arguments.getValue("sonne").jsonPrimitive.content).isEqualTo("true")
+        assertThat(arguments.containsKey("motif")).isFalse()
+    }
 }
