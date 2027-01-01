@@ -98,12 +98,16 @@ internal fun expiryOfTag(tag: String): Long? {
 enum class PushRoute {
     /** A push as today: [shouldNotifyPush] decides whether it becomes a notification. */
     ORDINARY,
+
     /** An urgent alert: the alarm sound, repeated by the ringer. */
     RING,
+
     /** An urgent alert the person is looking at: a chime, no alarm. */
     CHIME,
+
     /** An urgent alert that can no longer ring (expired or too old): posted silently, acknowledged. */
     SILENT,
+
     /** Nothing: the sound is off, or the alert was already handled. */
     NONE,
 }

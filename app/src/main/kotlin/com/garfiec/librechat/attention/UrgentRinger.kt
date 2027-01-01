@@ -64,6 +64,5 @@ class UrgentRinger(
     companion object {
         /** The second ring starts two minutes after the first. */
         private const val SECOND_RING_AT_MS = 2 * 60_000L
-
     }
 }

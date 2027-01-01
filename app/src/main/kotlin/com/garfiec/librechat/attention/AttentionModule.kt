@@ -1,8 +1,8 @@
 package com.garfiec.librechat.attention
 
+import com.garfiec.librechat.core.common.di.AppThreads
 import com.garfiec.librechat.core.data.engine.AttentionNotifier
 import com.garfiec.librechat.shared.engine.UrgentAlertState
-import com.garfiec.librechat.core.common.di.AppThreads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.android.ext.koin.androidContext
@@ -36,5 +36,5 @@ val attentionModule = module {
             release = { lock?.let { if (it.isHeld) it.release() }; lock = null },
         )
     }
-    single<UrgentAlertState> { AndroidUrgentAlertState(androidContext(), get(), get()) }
+    single<UrgentAlertState> { AndroidUrgentAlertState(androidContext(), get()) }
 }

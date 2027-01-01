@@ -5,7 +5,6 @@ import android.media.AudioManager
 import com.garfiec.librechat.core.data.engine.PushKind
 import com.garfiec.librechat.core.data.engine.PushMessage
 import com.garfiec.librechat.shared.engine.UrgentAlertState
-import kotlinx.coroutines.CoroutineScope
 
 /**
  * Android's half of [UrgentAlertState]: reads the alarm volume, and posts a test alert through the
@@ -13,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
  */
 class AndroidUrgentAlertState(
     private val context: Context,
-    private val notifier: AndroidAttentionNotifier,
     private val ringer: UrgentRinger,
 ) : UrgentAlertState {
 
