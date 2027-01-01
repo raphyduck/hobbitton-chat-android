@@ -29,6 +29,13 @@ data class PushMessage(
     val click: String? = null,
     /** ntfy's publication time, in epoch seconds; null when the line carries none. */
     val time: Long? = null,
+    /**
+     * An urgent alert (01/01/2027): the tag `urgent` asks for the alarm sound. Read beside the kind,
+     * never as one, so the versions already published keep their kinds.
+     */
+    val urgent: Boolean = false,
+    /** The alert's expiry, in epoch ms, from the tag `exp-<epoch seconds>`; null when it has none. */
+    val expiresAtMs: Long? = null,
 )
 
 /**
@@ -70,7 +77,37 @@ fun parsePushLine(line: String): PushMessage? {
         link = click?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) },
         click = click,
         time = (frame["time"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull(),
+        urgent = URGENT_TAG in tags,
+        expiresAtMs = tags.firstNotNullOfOrNull(::expiryOfTag),
     )
+}
+
+/** The tag of an urgent alert (01/01/2027). */
+const val URGENT_TAG = "urgent"
+
+/** The prefix of an alert's expiry tag, `exp-<epoch seconds>`. */
+private const val EXPIRY_PREFIX = "exp-"
+
+/** The expiry a tag names, in epoch ms; null for any other tag or a value that is not a number. */
+internal fun expiryOfTag(tag: String): Long? {
+    if (!tag.startsWith(EXPIRY_PREFIX)) return null
+    return tag.removePrefix(EXPIRY_PREFIX).toLongOrNull()?.takeIf { it > 0 }?.times(MILLIS_PER_SECOND)
+}
+
+/** An urgent alert is not rung once it expires, nor once it is older than [URGENT_MAX_AGE_MS]. */
+const val URGENT_MAX_AGE_MS = 10 * 60_000L
+
+/**
+ * Whether an urgent alert still rings at [nowMs] (01/01/2027): it must be urgent, not past its
+ * expiry, and published less than [URGENT_MAX_AGE_MS] ago (an old one replayed by the stream after a
+ * reconnection does not ring). With no date the alert is treated as too old to ring.
+ */
+fun shouldRingUrgent(message: PushMessage, nowMs: Long): Boolean {
+    if (!message.urgent) return false
+    val expiry = message.expiresAtMs
+    if (expiry != null && nowMs >= expiry) return false
+    val published = message.time?.times(MILLIS_PER_SECOND) ?: return false
+    return nowMs - published < URGENT_MAX_AGE_MS
 }
 
 /**

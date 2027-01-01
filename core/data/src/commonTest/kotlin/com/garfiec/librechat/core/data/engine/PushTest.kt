@@ -124,4 +124,40 @@ class PushTest {
         assertNull(message.click)
         assertTrue(shouldNotifyPush(message.kind, appInForeground = true, watcherRunning = true))
     }
+
+    /** 01/01/2027: an urgent alert reads its tag and its expiry, beside its kind. */
+    @Test
+    fun `an urgent alert reads its tag and its expiry, kind unchanged`() {
+        val line = """{"id":"u1","time":1000,"event":"message","message":"Validation","tags":["bell","question","urgent","exp-1060"]}"""
+        val message = parsePushLine(line)!!
+        assertEquals(PushKind.QUESTION, message.kind)
+        assertTrue(message.urgent)
+        assertEquals(1_060_000L, message.expiresAtMs)
+    }
+
+    @Test
+    fun `a plain alert is not urgent and an exp tag without a number is no expiry`() {
+        val plain = parsePushLine("""{"id":"p","event":"message","message":"m","tags":["question"]}""")!!
+        assertFalse(plain.urgent)
+        assertNull(plain.expiresAtMs)
+        val broken = parsePushLine("""{"id":"b","event":"message","message":"m","tags":["urgent","exp-soon","exp-0"]}""")!!
+        assertTrue(broken.urgent)
+        assertNull(broken.expiresAtMs)
+    }
+
+    @Test
+    fun `an urgent alert rings only fresh and before its expiry`() {
+        val now = 1_000_000_000L
+        val fresh = parsePushLine("""{"id":"f","event":"message","time":${now / 1000 - 60},"tags":["urgent"]}""")!!
+        assertTrue(shouldRingUrgent(fresh, now))
+        // Past its expiry: silent.
+        val expired = parsePushLine("""{"id":"e","event":"message","time":${now / 1000 - 60},"tags":["urgent","exp-${now / 1000 - 1}"]}""")!!
+        assertFalse(shouldRingUrgent(expired, now))
+        // Replayed after a reconnection, older than ten minutes: silent.
+        val replay = parsePushLine("""{"id":"r","event":"message","time":${now / 1000 - 601},"tags":["urgent"]}""")!!
+        assertFalse(shouldRingUrgent(replay, now))
+        // Not urgent, or no date: silent.
+        assertFalse(shouldRingUrgent(fresh.copy(urgent = false), now))
+        assertFalse(shouldRingUrgent(fresh.copy(time = null), now))
+    }
 }
