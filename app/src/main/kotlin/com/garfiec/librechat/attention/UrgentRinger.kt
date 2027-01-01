@@ -1,12 +1,20 @@
 package com.garfiec.librechat.attention
 
-import android.content.Context
-import android.os.PowerManager
 import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.engine.PushMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/**
+ * What the ringer needs of the notifier (01/01/2027): posting an urgent alert, and whether it is still
+ * shown. An interface so the rhythm is testable without Android; [AndroidAttentionNotifier] implements it.
+ */
+interface UrgentNotice {
+    fun showUrgent(message: PushMessage, ringing: Boolean): Int?
+    fun urgentShown(messageId: String): Boolean
+}
 
 /**
  * Rings an urgent alert (01/01/2027): the alarm sound for [AndroidAttentionNotifier.URGENT_RING_LIMIT_MS],
@@ -18,23 +26,21 @@ import kotlinx.coroutines.launch
  * [WAKE_LIMIT_MS] and released in a `finally`, so a ring never holds the phone awake for long.
  */
 class UrgentRinger(
-    private val context: Context,
-    private val notifier: AndroidAttentionNotifier,
+    private val notifier: UrgentNotice,
     private val scope: CoroutineScope,
+    private val keepAwake: () -> Unit = {},
+    private val release: () -> Unit = {},
 ) {
 
     /** Starts the ring for [message]; returns false if the alert could not be posted at all. */
     fun ring(message: PushMessage): Boolean {
-        val id = notifier.showUrgent(message, ringing = true) ?: return false
-        scope.launch { followUp(message, id) }
+        notifier.showUrgent(message, ringing = true) ?: return false
+        scope.launch { followUp(message) }
         return true
     }
 
-    private suspend fun followUp(message: PushMessage, id: Int) {
-        val power = context.getSystemService(PowerManager::class.java)
-        val lock = power?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_TAG)?.apply {
-            acquire(WAKE_LIMIT_MS)
-        }
+    private suspend fun followUp(message: PushMessage) {
+        keepAwake()
         try {
             delay(AndroidAttentionNotifier.URGENT_RING_LIMIT_MS)
             if (!notifier.urgentShown(message.id)) return
@@ -46,20 +52,18 @@ class UrgentRinger(
             delay(AndroidAttentionNotifier.URGENT_RING_LIMIT_MS)
             if (!notifier.urgentShown(message.id)) return
             notifier.showUrgent(message, ringing = false)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.w(e) { "Urgent: the ring could not finish" }
         } finally {
-            if (lock?.isHeld == true) lock.release()
+            release()
         }
     }
 
     companion object {
-        private const val WAKE_TAG = "butler:urgent-ring"
-
         /** The second ring starts two minutes after the first. */
         private const val SECOND_RING_AT_MS = 2 * 60_000L
 
-        /** Longer than the two rings and their pauses: the lock is released in `finally` anyway. */
-        private const val WAKE_LIMIT_MS = 4 * 60_000L
     }
 }

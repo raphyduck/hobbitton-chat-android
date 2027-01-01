@@ -38,7 +38,7 @@ import com.garfiec.librechat.core.data.engine.isEngineSessionId
  * Without `POST_NOTIFICATIONS` (Android 13+, refused or not asked yet), posting is skipped in
  * silence: the activity asks for it, and the Settings switch asks again.
  */
-class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier {
+class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier, UrgentNotice {
 
     private val manager = NotificationManagerCompat.from(context)
 
@@ -136,7 +136,7 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
      * the notification id, or null when nothing was posted. Its id is the message's: the ringer
      * withdraws and reposts it under the same id.
      */
-    fun showUrgent(message: PushMessage, ringing: Boolean): Int? {
+    override fun showUrgent(message: PushMessage, ringing: Boolean): Int? {
         val sshLink = message.link.takeIf { message.kind == PushKind.SSH }
         val conversation = message.sessionId?.let { OpenConversation(it, title = null) }
         val id = urgentId(message.id)
@@ -158,7 +158,7 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
     fun cancelUrgent(messageId: String) = manager.cancel(urgentId(messageId))
 
     /** Whether an urgent alert's notification is still shown: gone is the person's acknowledgement. */
-    fun urgentShown(messageId: String): Boolean {
+    override fun urgentShown(messageId: String): Boolean {
         val id = urgentId(messageId)
         return runCatching { context.getSystemService(NotificationManager::class.java) }
             .getOrNull()?.activeNotifications.orEmpty().any { it.id == id }
