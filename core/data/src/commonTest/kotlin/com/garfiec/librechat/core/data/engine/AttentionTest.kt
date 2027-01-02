@@ -206,4 +206,17 @@ class AttentionTest {
 
         assertEquals(listOf("reply:ses_3"), notifier.calls)
     }
+
+    /** 01/01/2027: the conversation counts as looked at only in front, and only on its own screen. */
+    @Test
+    fun lookingNeedsTheForegroundAndTheConversationOnScreen() {
+        val notifier = RecordingNotifier(inForeground = true)
+        val signals = AttentionSignals(notifier) { true }
+        signals.enter("ses_1")
+        assertTrue(signals.looking("ses_1"))
+        assertTrue(!signals.looking("ses_2"))
+
+        notifier.inForeground = false
+        assertTrue(!signals.looking("ses_1"))
+    }
 }

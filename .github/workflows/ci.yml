@@ -67,8 +67,17 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6.3.0
 
+      # Robolectric downloads its android-all jars outside Gradle, so setup-gradle does not cache them.
+      - name: Cache Robolectric jars
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Run tests
-        run: ./gradlew test
+        run: ./gradlew test --continue
 
       - name: Upload test results
         if: always()

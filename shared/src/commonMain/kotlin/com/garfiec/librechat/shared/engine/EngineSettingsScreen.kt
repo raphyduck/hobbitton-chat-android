@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.garfiec.librechat.core.data.datastore.ChatFontSize
 import com.garfiec.librechat.core.data.datastore.SettingsDataStore
 import com.garfiec.librechat.core.data.datastore.ThemeMode
@@ -144,6 +147,15 @@ import com.garfiec.librechat.shared.resources.engine_settings_speech_model_waiti
 import com.garfiec.librechat.shared.resources.engine_settings_text_size
 import com.garfiec.librechat.shared.resources.engine_settings_theme
 import com.garfiec.librechat.shared.resources.engine_settings_title
+import com.garfiec.librechat.shared.resources.engine_settings_urgent
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_battery
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_channel
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_dnd
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_hint
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_notifications
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_ready
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_test
+import com.garfiec.librechat.shared.resources.engine_settings_urgent_volume_zero
 import com.garfiec.librechat.shared.resources.engine_settings_usage
 import com.garfiec.librechat.shared.resources.engine_text_size_large
 import com.garfiec.librechat.shared.resources.engine_text_size_medium
@@ -156,12 +168,66 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.mp.KoinPlatform
 
+/**
+ * The urgent alerts' status under their switch (01/01/2027): one line per problem that stops an
+ * urgent alert from ringing, each with a link to the system screen that fixes it; « Prêt » when none.
+ * Read again when the screen comes back to the front (the person may have raised the alarm volume in
+ * the meantime) and after « Tester ». Without the platform's [UrgentAlertState] (no Android), nothing
+ * is shown: no false warning.
+ */
+@Composable
+private fun UrgentAlertStatus(enabled: Boolean) {
+    val state = remember { runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<UrgentAlertState>() }.getOrNull() }
+        ?: return
+    var problems by remember { mutableStateOf(emptyList<UrgentAlertProblem>()) }
+    fun reread() { problems = state.problems() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { reread() }
+    LaunchedEffect(enabled) { reread() }
+    if (!enabled) return
+    Column {
+        if (problems.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.engine_settings_urgent_ready),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("settings_urgent_ready"),
+            )
+        }
+        problems.forEach { problem ->
+            TextButton(
+                onClick = { state.openSettings(problem) },
+                modifier = Modifier.padding(horizontal = 8.dp).testTag("settings_urgent_problem_${problem.name}"),
+            ) {
+                Text(
+                    text = stringResource(problemText(problem)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        TextButton(
+            onClick = { state.testRing(); reread() },
+            modifier = Modifier.padding(horizontal = 8.dp).testTag("settings_urgent_test"),
+        ) { Text(stringResource(Res.string.engine_settings_urgent_test)) }
+    }
+}
+
+/** The line that says what stops an urgent alert from ringing (01/01/2027). */
+private fun problemText(problem: UrgentAlertProblem): StringResource = when (problem) {
+    UrgentAlertProblem.NOTIFICATIONS -> Res.string.engine_settings_urgent_notifications
+    UrgentAlertProblem.CHANNEL -> Res.string.engine_settings_urgent_channel
+    UrgentAlertProblem.VOLUME -> Res.string.engine_settings_urgent_volume_zero
+    UrgentAlertProblem.DND -> Res.string.engine_settings_urgent_dnd
+    UrgentAlertProblem.BATTERY -> Res.string.engine_settings_urgent_battery
+}
+
 /** What the settings screen shows. */
 data class EngineSettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val addresses: EngineAccess? = null,
     /** A question or a finished reply rings and notifies (03/10/2026). */
     val attentionSound: Boolean = true,
+    /** Urgent alerts ring as an alarm, separate from the ordinary sound (01/01/2027). */
+    val urgentAlerts: Boolean = true,
     /** The mic heard by the phone itself rather than the scheduler (19/10/2026). */
     val localDictation: Boolean = false,
     /** The conversation's text size (lot 4, 10/10/2026). */
@@ -201,6 +267,7 @@ internal fun EngineSettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onAttentionSound: (Boolean) -> Unit = {},
+    onUrgentAlerts: (Boolean) -> Unit = {},
     onLocalDictation: (Boolean) -> Unit = {},
     onChatFontSize: (ChatFontSize) -> Unit = {},
     onOpenBudget: () -> Unit = {},
@@ -243,6 +310,7 @@ internal fun EngineSettingsScreen(
             onThemeMode = onThemeMode,
             onChatFontSize = onChatFontSize,
             onAttentionSound = onAttentionSound,
+            onUrgentAlerts = onUrgentAlerts,
             onLocalDictation = onLocalDictation,
             onLanguage = onLanguage,
             onPickModel = { pickModel = true },
@@ -372,6 +440,7 @@ private fun SettingsBody(
     onThemeMode: (ThemeMode) -> Unit,
     onChatFontSize: (ChatFontSize) -> Unit,
     onAttentionSound: (Boolean) -> Unit,
+    onUrgentAlerts: (Boolean) -> Unit,
     onLocalDictation: (Boolean) -> Unit,
     onLanguage: (AppLanguage) -> Unit,
     onPickModel: () -> Unit,
@@ -431,6 +500,15 @@ private fun SettingsBody(
                 onCheckedChange = onAttentionSound,
                 modifier = Modifier.testTag("settings_attention_sound"),
             )
+            ToggleRow(
+                icon = Icons.Outlined.NotificationsActive,
+                headline = stringResource(Res.string.engine_settings_urgent),
+                supporting = stringResource(Res.string.engine_settings_urgent_hint),
+                checked = state.urgentAlerts,
+                onCheckedChange = onUrgentAlerts,
+                modifier = Modifier.testTag("settings_urgent_alerts"),
+            )
+            UrgentAlertStatus(state.urgentAlerts)
         }
         Spacer(Modifier.height(GROUP_GAP))
 

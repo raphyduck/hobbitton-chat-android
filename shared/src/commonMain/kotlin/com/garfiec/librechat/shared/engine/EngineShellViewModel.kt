@@ -145,6 +145,10 @@ class EngineShellViewModel(
     val attentionSound: StateFlow<Boolean> = settingsDataStore.attentionSound
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
+    /** The urgent alerts sound as an alarm, on by default (01/01/2027). */
+    val urgentAlerts: StateFlow<Boolean> = settingsDataStore.urgentAlerts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
     /** The mic heard by the phone itself rather than the scheduler, on by default (19/10/2026). */
     val localDictation: StateFlow<Boolean> = settingsDataStore.localDictation
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
@@ -288,6 +292,10 @@ class EngineShellViewModel(
                 Logger.w(e) { "Diagnostics: the log could not be shared" }
             }
         }
+    }
+
+    fun setUrgentAlerts(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setUrgentAlerts(enabled) }
     }
 
     fun setAttentionSound(enabled: Boolean) {

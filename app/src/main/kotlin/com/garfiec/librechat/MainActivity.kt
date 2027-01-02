@@ -209,7 +209,8 @@ class MainActivity : FragmentActivity() {
         val prefs = getSharedPreferences(ATTENTION_PREFS, MODE_PRIVATE)
         if (prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)) return
         lifecycleScope.launch {
-            if (!settingsDataStore.attentionSound.first()) return@launch
+            // Asked when either switch is on: an urgent alert needs the same permission (01/01/2027).
+            if (!settingsDataStore.attentionSound.first() && !settingsDataStore.urgentAlerts.first()) return@launch
             prefs.edit { putBoolean(KEY_NOTIFICATIONS_ASKED, true) }
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

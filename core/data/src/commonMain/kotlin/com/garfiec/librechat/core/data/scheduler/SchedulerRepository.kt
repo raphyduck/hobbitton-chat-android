@@ -1,5 +1,6 @@
 package com.garfiec.librechat.core.data.scheduler
 
+import co.touchlab.kermit.Logger
 import com.garfiec.librechat.core.data.engine.EngineSettingsStore
 import com.garfiec.librechat.core.data.pricing.ModelPriceSource
 import com.garfiec.librechat.core.model.scheduler.ChatBudget
@@ -13,6 +14,8 @@ import com.garfiec.librechat.core.model.scheduler.ProviderHealth
 import com.garfiec.librechat.core.model.scheduler.PushChannel
 import com.garfiec.librechat.core.model.scheduler.ScheduledMission
 import com.garfiec.librechat.core.network.api.SchedulerApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlin.time.Clock
 
 /**
@@ -52,6 +55,30 @@ class SchedulerRepository(
     fun forget() {
         identityRead = null
         rolesRead = null
+    }
+
+    /**
+     * Tells the scheduler what the phone did with an urgent alert (01/01/2027). Never raised and
+     * never logged with its content: a kit without the tool yet must not break the push stream.
+     */
+    suspend fun acknowledgeAlert(id: String, rang: Boolean, reason: String?) {
+        if (!isConfigured()) return
+        // One retry after 3 s, then it is given up. The failure is logged by its class name only:
+        // the message of a failed call can carry the topic or the id's URL (26/10/2026).
+        repeat(2) { attempt ->
+            try {
+                api.acknowledgeAlert(id, rang, reason)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (attempt == 0) {
+                    delay(ACK_RETRY_MS)
+                } else {
+                    Logger.w { "Alert: the acknowledgement was not sent (${e::class.simpleName})" }
+                }
+            }
+        }
     }
 
     /**
@@ -170,6 +197,9 @@ class SchedulerRepository(
     private companion object {
         /** An hour: the name on the drawer's foot and in the greeting. */
         const val IDENTITY_TTL_MS = 60L * 60 * 1000
+
+        /** The one retry of an acknowledgement, after this pause (01/01/2027). */
+        const val ACK_RETRY_MS = 3_000L
 
         /** Ten minutes: the ladder changes when the platform is reconfigured. */
         const val ROLES_TTL_MS = 10L * 60 * 1000

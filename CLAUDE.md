@@ -371,15 +371,61 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   (11/11/2026, kit #273: the scheduler pushes it, tag `ssh`, `PushKind.SSH`) is notified even with
   the app on screen, on the decisions' channel, and its tap opens the SSH connector's approval
   page in the browser (`PushMessage.link`, an `https:` link only), gone after an hour.
-  Off with the Settings switch. Its own notice is as discreet as Android allows (Raphaël,
+  The service stops when both switches are off. Its own notice is as discreet as Android allows (Raphaël,
   19/10/2026: keep the stream, no Firebase): lowest channel, no badge or sound, hidden on the lock
   screen, dismissable, and never posted again while the service runs.
-- **Spending ceilings** (Settings → Plafonds de dépense, 12/10/2026): the gateway's one capped key
-  per day, per week and over 30 days, read and set through the scheduler's `/plafonds`
-  (`EngineBudgetScreen`). Since 11/11/2026 (Raphaël: « les limites que j'inscris dans
-  l'application Android se rapportent aux deux clés »; kit #274) it covers everything the app, the
-  engine and the scheduler start, the scheduled missions included; only the master key (health
-  check) and the voice agent's own key stay uncapped, and the usage page counts them all.
+  **Urgent alerts** (01/01/2027, Raphaël): any session can ask for an alert that rings with the alarm
+  sound, as an alarm does. The push carries the tag `urgent` and the expiry `exp-<epoch s>`
+  (`PushMessage.urgent`, `expiresAtMs`). `shouldRingUrgent` refuses an expired alert, or one older than
+  10 minutes (`URGENT_MAX_AGE_MS`): such an alert arrives silent. `pushRoute` (`:core:data`, pure) picks the
+  route: `RING`; `CHIME` (the conversation of the alert is on screen: a chime, no alarm); `SILENT`
+  (expired or too old: posted silently); `ORDINARY`; `NONE`. Tapping an alert opens its conversation (or
+  the SSH page), with no buttons. The notice's text on a locked screen is generic.
+  **Channel** `butler_urgent_v1`: HIGH, alarm usage, vibration; `setBypassDnd` is not set, so Do Not
+  Disturb still applies. Its sound is the channel's, and a changed sound needs a new id (`_v2`), since a
+  channel keeps the sound it was created with. Tags ntfy: `urgent` and `exp-<epoch s>`.
+  **Cancellation** (kit PR #732): the tags `annulation` and `annule-<id>` (`<id>` the ntfy id of the alert)
+  give `PushKind.ANNULATION`, read first and never urgent (`PushMessage.cancelsId`). `onMessage` calls
+  `UrgentRinger.withdraw(cancelsId)` and returns: the ring stops, the notice goes, whatever the switches,
+  and no acknowledgement or rung memory is written. An unknown id is harmless. A repost checks under the
+  same lock that its alert is still ringing, so a withdrawal is never undone.
+  **Ringing** (`UrgentRinger`, `:app`): the sound is the channel's, looped by `FLAG_INSISTENT`; no
+  `MediaPlayer`. It rings 60 s, then is stopped by cancelling the notice and reposting it silent. At
+  2 min it rings once more if unacknowledged, and the notice is checked (`urgentShown`) before any repost,
+  since a notice the person already dismissed would show again. Its wake lock is one per ring, bounded at
+  4 min and released when the ring's job ends. A ring is bounded by the system timeout `URGENT_RING_LIMIT_MS`
+  (70 s): the system stops the sound even if the ringer dies. A silent repost lasts 1 h for an SSH request,
+  24 h otherwise. Before a ring, the ordinary notices of its conversation are removed; other urgent alerts
+  are not touched.
+  **Anti-replay**: the ids of the last 50 urgent alerts are kept in the preferences (`KEY_RUNG_IDS`),
+  written before the sound plays, in the order of the stream. The reading, the memory and the routing of
+  a message happen in order in `PushService.onMessage`; only the acknowledgement goes to its own job.
+  **Two switches, not one**: « Son et notifications » (`attentionSound`) governs the chimes and the
+  ordinary notices; « Alertes urgentes sonores » (`urgentAlerts`, default on) governs the alarm sound
+  alone. The push service lives while either switch is on. Turning the first off does not silence an
+  urgent alert, and turning the second off does not stop the ordinary notices.
+  **Status** (« Prêt » or one line per problem, each opening its system screen): notifications refused,
+  channel silent or below high, alarm volume at zero, Do Not Disturb, and battery optimisation (shown, but
+  it does not change `sonne`). Re-read when the screen comes back to the front and after « Tester », which
+  rings a 10 s test through the same ringer. The battery line, and its note that on Samsung the app's
+  battery settings also matter, shows on every phone not exempted from battery optimisation, not only on
+  Samsung; the link opens the app's own screen.
+  **Acknowledgement contract**: the app calls `accuser_alerte(id, sonne, motif)` on the scheduler, with
+  the id the ntfy server returned for the message (`SchedulerRepository.acknowledgeAlert`: one retry after
+  3 s; the failure is logged by class name only, never the content). `sonne=true` means the ring was handed
+  to the system with its conditions readable as met (notifications, channel, volume, Do Not Disturb). It
+  does not mean that the person heard it. Motifs, in the order checked: `expiree`, `desactivee`,
+  `notifications`, `canal`, `volume`, `dnd`, `a_l_ecran`. The endpoint is not in this repository: it is to
+  be built in hobbitton-kit, and until it exists the call fails silently, as designed. The Twilio fallback
+  on `sonne=false` is to be confirmed with the kit at the time of it. An alert with `sonne=false` for
+  `canal`, `volume` or `dnd` is still handed to the system: the notice shows, silent or not, and the reason
+  tells the server why it did not ring.
+  **Limit of the « prioritaire » mode**: in total silence (`dnd`), nothing rings. With « alarms only »,
+  the alert rings. In priority mode, whether it rings depends on the alarm setting, which the app does
+  not read: `sonne=true` may then be wrong. « Forcer l'arrêt » (force stop) in Android's app settings stops
+  the app: the push stream and the service do not run, so an alert sent meanwhile does not ring. When the
+  app is opened again, the stream resumes from the last message read; an alert older than 10 minutes then
+  arrives silent. (Not verified on a device yet: to check on the phone.)
   **A session out of budget waits, it is not cut** (07/11/2026, Raphaël's rule; kit #211): the
   scheduler holds every session the gateway refused on a ceiling in pause and resumes it by itself
   once the budget is back (a conversation by a synthetic « continue », a run in its own session),

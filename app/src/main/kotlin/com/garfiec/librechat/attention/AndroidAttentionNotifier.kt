@@ -2,6 +2,7 @@ package com.garfiec.librechat.attention
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,7 +38,7 @@ import com.garfiec.librechat.core.data.engine.isEngineSessionId
  * Without `POST_NOTIFICATIONS` (Android 13+, refused or not asked yet), posting is skipped in
  * silence: the activity asks for it, and the Settings switch asks again.
  */
-class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier {
+class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier, UrgentNotice {
 
     private val manager = NotificationManagerCompat.from(context)
 
@@ -47,6 +48,15 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
      * question belongs to which conversation. A reply's and a push's ids follow from the session.
      */
     private val posted = mutableMapOf<String, MutableSet<Int>>()
+
+    /** The urgent alerts rung per conversation, by message id, while this process lives (01/01/2027). */
+    private val urgentPosted = mutableMapOf<String, MutableSet<String>>()
+
+    /** Whether an urgent alert of [sessionId] is still shown (by the system's own list, not this map). */
+    private fun urgentOpenFor(sessionId: String): Boolean {
+        val ids = synchronized(urgentPosted) { urgentPosted[sessionId].orEmpty().toSet() }
+        return ids.any { urgentShown(it) }
+    }
 
     init {
         createChannels()
@@ -77,6 +87,9 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
     }
 
     override fun showQuestion(conversation: OpenConversation, requestId: String, question: String) {
+        // An urgent alert of the same conversation is still on screen: it already tells the person,
+        // and the ordinary question would only stack a second notice on it (01/01/2027).
+        if (urgentOpenFor(conversation.sessionId)) return
         post(
             id = questionId(requestId),
             channel = CHANNEL_QUESTIONS,
@@ -128,6 +141,63 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
         )
     }
 
+    /**
+     * An urgent alert (01/01/2027): the same text and tap as [showPush], on the alarm channel.
+     * [ringing] posts it with the alarm sound, bounded by a timeout so it stops even if the process
+     * dies; not ringing, it is posted silent (its sound already played, or it cannot ring). Returns
+     * the notification id, or null when nothing was posted. Its id is the message's: the ringer
+     * withdraws and reposts it under the same id.
+     */
+    override fun showUrgent(message: PushMessage, ringing: Boolean): Int? {
+        val sshLink = message.link.takeIf { message.kind == PushKind.SSH }
+        val conversation = message.sessionId?.let { OpenConversation(it, title = null) }
+        val id = urgentId(message.id)
+        if (ringing) {
+            // The alarm replaces the ordinary notices of its conversation: the same matter, said once.
+            // Other urgent alerts of the conversation stay (01/01/2027): `posted` keeps their ids for
+            // dismissConversation, so they are left out of this withdrawal.
+            message.sessionId?.let { sessionId ->
+                manager.cancel(pushId(sessionId))
+                manager.cancel(replyId(sessionId))
+                val urgentIds = synchronized(urgentPosted) { urgentPosted[sessionId].orEmpty().map(::urgentId).toSet() }
+                synchronized(posted) { posted[sessionId]?.filter { it !in urgentIds }?.forEach(manager::cancel) }
+            }
+        }
+        message.sessionId?.let { sessionId ->
+            if (ringing) synchronized(urgentPosted) { urgentPosted.getOrPut(sessionId) { mutableSetOf() } += message.id }
+        }
+        // The lifetime is decided here, once: the ring's ceiling, or the silent repost's (SSH: the request's hour).
+        val lifetime = when {
+            ringing -> URGENT_RING_LIMIT_MS
+            sshLink != null -> SSH_REQUEST_LIFETIME_MS
+            else -> SILENT_LIFETIME_MS
+        }
+        val posted = post(
+            id = id,
+            channel = CHANNEL_URGENT,
+            title = message.title.ifBlank {
+                context.getString(if (sshLink != null) R.string.attention_ssh_waiting else R.string.attention_question)
+            },
+            text = message.text,
+            conversation = conversation,
+            page = sshLink,
+            timeoutMillis = lifetime,
+            category = NotificationCompat.CATEGORY_ALARM,
+            ringing = ringing,
+        )
+        return id.takeIf { posted }
+    }
+
+    /** Withdraws an urgent alert's notification, from the ringer or the acknowledgement. */
+    override fun cancelUrgent(messageId: String) = manager.cancel(urgentId(messageId))
+
+    /** Whether an urgent alert's notification is still shown: gone is the person's acknowledgement. */
+    override fun urgentShown(messageId: String): Boolean {
+        val id = urgentId(messageId)
+        return runCatching { context.getSystemService(NotificationManager::class.java) }
+            .getOrNull()?.activeNotifications.orEmpty().any { it.id == id }
+    }
+
     override fun cancelQuestion(requestId: String) = manager.cancel(questionId(requestId))
 
     override fun cancelReplyReady(sessionId: String) = manager.cancel(replyId(sessionId))
@@ -152,36 +222,54 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
         conversation: OpenConversation?,
         page: String? = null,
         timeoutMillis: Long? = null,
-    ) {
-        if (!canPost()) return
+        category: String = NotificationCompat.CATEGORY_MESSAGE,
+        ringing: Boolean = true,
+    ): Boolean {
+        if (!canPost()) return false
         // On a locked phone, only that something waits (26/10/2026): a question quotes the mail or
         // the amount it is about, and Android's default shows a notification's whole text there.
         val public = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(context.getString(publicTitleOf(channel)))
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(category)
             .build()
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(category)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setAutoCancel(true)
             .setContentIntent(page?.let { pageIntent(id, it) } ?: openIntent(id, conversation))
-            .apply { timeoutMillis?.let { setTimeoutAfter(it) } }
+            .apply {
+                // One timeout for every channel, set by the caller. An urgent silent repost is silent.
+                timeoutMillis?.let { setTimeoutAfter(it) }
+                if (channel == CHANNEL_URGENT && !ringing) setSilent(true)
+            }
             .build()
-        try {
+            .apply {
+                // The channel's alarm sound repeats until the notification is dismissed: that is the
+                // ringing. A silent repost carries no sound of its own.
+                if (channel == CHANNEL_URGENT && ringing) flags = flags or Notification.FLAG_INSISTENT
+            }
+        return try {
             manager.notify(id, notification)
             conversation?.let { synchronized(posted) { posted.getOrPut(it.sessionId) { mutableSetOf() } += id } }
+            true
         } catch (e: SecurityException) {
             // Revoked between the check and the post.
             Logger.w(e) { "Attention: notification permission withdrawn" }
+            false
         }
     }
+
+    /** The alarm tone, or the default sound when the device has none. */
+    private fun alarmUri(): Uri? =
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
 
     private fun canPost(): Boolean {
         if (!manager.areNotificationsEnabled()) return false
@@ -238,6 +326,25 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply { description = context.getString(R.string.attention_channel_decisions_hint) },
         )
+        system.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_URGENT,
+                context.getString(R.string.attention_channel_urgent),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.attention_channel_urgent_hint)
+                enableVibration(true)
+                // The alarm usage: the ringer's volume for alarms, not the notification's, and not
+                // silenced by the ringer switch. Do Not Disturb is left to the person (no bypass).
+                setSound(
+                    alarmUri(),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+            },
+        )
     }
 
     // One notification per question, one per conversation's reply: a second reply replaces the
@@ -247,6 +354,8 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
     private fun replyId(sessionId: String) = "r:$sessionId".hashCode()
 
     private fun pushId(sessionId: String) = "p:$sessionId".hashCode()
+
+    private fun urgentId(messageId: String) = "u:$messageId".hashCode()
 
     /** What the lock screen may say of a notification on [channel]: that something waits, no more. */
     private fun publicTitleOf(channel: String): Int = when (channel) {
@@ -266,8 +375,20 @@ class AndroidAttentionNotifier(private val context: Context) : AttentionNotifier
         private const val CHANNEL_REPLIES = "butler_replies"
         private const val CHANNEL_DECISIONS = "butler_decisions"
 
+        /**
+         * The alarm channel (01/01/2027). Its id is versioned: a channel's sound is fixed at its
+         * creation, so a change of sound needs a new id.
+         */
+        const val CHANNEL_URGENT = "butler_urgent_v1"
+
+        /** The longest the alarm sound of one ring plays, whatever the ringer does: 70 s. */
+        const val URGENT_RING_LIMIT_MS = 70_000L
+
         /** How long the SSH connector keeps a request waiting: its notification goes with it. */
         private const val SSH_REQUEST_LIFETIME_MS = 60 * 60_000L
+
+        /** How long a silent urgent repost stays until the person handles it (01/01/2027). */
+        private const val SILENT_LIFETIME_MS = 24 * 60 * 60_000L
 
         /**
          * The conversation a notification's intent names, or null for any other intent. The

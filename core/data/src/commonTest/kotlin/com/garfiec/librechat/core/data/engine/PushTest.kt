@@ -124,4 +124,136 @@ class PushTest {
         assertNull(message.click)
         assertTrue(shouldNotifyPush(message.kind, appInForeground = true, watcherRunning = true))
     }
+
+    /** 01/01/2027: an urgent alert reads its tag and its expiry, beside its kind. */
+    @Test
+    fun `an urgent alert reads its tag and its expiry, kind unchanged`() {
+        val line = """{"id":"u1","time":1000,"event":"message","message":"Validation","tags":["bell","question","urgent","exp-1060"]}"""
+        val message = parsePushLine(line)!!
+        assertEquals(PushKind.QUESTION, message.kind)
+        assertTrue(message.urgent)
+        assertEquals(1_060_000L, message.expiresAtMs)
+    }
+
+    @Test
+    fun `a plain alert is not urgent and an exp tag without a number is no expiry`() {
+        val plain = parsePushLine("""{"id":"p","event":"message","message":"m","tags":["question"]}""")!!
+        assertFalse(plain.urgent)
+        assertNull(plain.expiresAtMs)
+        val broken = parsePushLine("""{"id":"b","event":"message","message":"m","tags":["urgent","exp-soon","exp-0"]}""")!!
+        assertTrue(broken.urgent)
+        assertNull(broken.expiresAtMs)
+    }
+
+    @Test
+    fun `an urgent alert rings only fresh and before its expiry`() {
+        val now = 1_000_000_000L
+        val fresh = parsePushLine("""{"id":"f","event":"message","time":${now / 1000 - 60},"tags":["urgent"]}""")!!
+        assertTrue(shouldRingUrgent(fresh, now))
+        // Past its expiry: silent.
+        val expired = parsePushLine("""{"id":"e","event":"message","time":${now / 1000 - 60},"tags":["urgent","exp-${now / 1000 - 1}"]}""")!!
+        assertFalse(shouldRingUrgent(expired, now))
+        // Replayed after a reconnection, older than ten minutes: silent.
+        val replay = parsePushLine("""{"id":"r","event":"message","time":${now / 1000 - 601},"tags":["urgent"]}""")!!
+        assertFalse(shouldRingUrgent(replay, now))
+        // Not urgent, or no date: silent.
+        assertFalse(shouldRingUrgent(fresh.copy(urgent = false), now))
+        assertFalse(shouldRingUrgent(fresh.copy(time = null), now))
+    }
+
+    private val nowMs = 1_800_000_000_000L
+    private val freshUrgent = PushMessage(
+        id = "u", title = "", text = "", sessionId = null, kind = PushKind.OTHER,
+        urgent = true, time = nowMs / 1000 - 30, expiresAtMs = nowMs + 60_000,
+    )
+
+    private fun route(
+        message: PushMessage = freshUrgent,
+        soundOn: Boolean = true,
+        urgentOn: Boolean = true,
+        looking: Boolean = false,
+        alreadyRung: Boolean = false,
+    ) = pushRoute(message, soundOn, urgentOn, looking, alreadyRung, nowMs)
+
+    @Test
+    fun `a plain push is ordinary while the sound is on, nothing when it is off`() {
+        val plain = freshUrgent.copy(urgent = false)
+        assertEquals(PushRoute.ORDINARY, route(plain))
+        assertEquals(PushRoute.NONE, route(plain, soundOn = false))
+    }
+
+    @Test
+    fun `an urgent alert already handled does nothing`() {
+        assertEquals(PushRoute.NONE, route(alreadyRung = true))
+    }
+
+    @Test
+    fun `an urgent alert with its setting off is an ordinary push`() {
+        assertEquals(PushRoute.ORDINARY, route(urgentOn = false))
+        assertEquals(PushRoute.NONE, route(urgentOn = false, soundOn = false))
+    }
+
+    @Test
+    fun `an expired or too old urgent alert is silent`() {
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(expiresAtMs = nowMs)))
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(time = nowMs / 1000 - 601)))
+    }
+
+    @Test
+    fun `an urgent alert in the open conversation chimes, the others ring`() {
+        assertEquals(PushRoute.CHIME, route(looking = true))
+        assertEquals(PushRoute.RING, route())
+    }
+
+    @Test
+    fun `expiry is exact to the millisecond`() {
+        assertEquals(PushRoute.RING, route(freshUrgent.copy(expiresAtMs = nowMs + 1)))
+        assertEquals(PushRoute.SILENT, route(freshUrgent.copy(expiresAtMs = nowMs - 1)))
+    }
+
+    private fun cancelLine(tags: String, title: String = "Demande close"): String =
+        """{"id":"can1","time":1,"event":"message","topic":"t","title":"$title",""" +
+            """"message":"","priority":1,"tags":[$tags]}"""
+
+    @Test
+    fun `a cancellation names the alert it withdraws, and keeps its own id`() {
+        val message = parsePushLine(cancelLine(""""annulation","annule-AbC123""""))!!
+        assertEquals(PushKind.ANNULATION, message.kind)
+        assertEquals("AbC123", message.cancelsId)
+        assertEquals("can1", message.id)
+        assertFalse(message.urgent)
+        assertNull(message.click)
+    }
+
+    @Test
+    fun `a cancellation without a usable alert id is still a cancellation, never an alert`() {
+        val bare = parsePushLine(cancelLine(""""annulation""""))!!
+        assertEquals(PushKind.ANNULATION, bare.kind)
+        assertNull(bare.cancelsId)
+        val empty = parsePushLine(cancelLine(""""annulation","annule-""""))!!
+        assertEquals(PushKind.ANNULATION, empty.kind)
+        assertNull(empty.cancelsId)
+    }
+
+    @Test
+    fun `a cancellation is never urgent, whatever its other tags`() {
+        val tags = "\"annulation\",\"annule-X1\",\"urgent\",\"question\",\"exp-4102444800\""
+        val message = parsePushLine(cancelLine(tags))!!
+        assertEquals(PushKind.ANNULATION, message.kind)
+        assertEquals("X1", message.cancelsId)
+        assertFalse(message.urgent)
+    }
+
+    @Test
+    fun `an annule tag alone changes nothing`() {
+        val message = parsePushLine(cancelLine(""""question","annule-X1""""))!!
+        assertEquals(PushKind.QUESTION, message.kind)
+        assertNull(message.cancelsId)
+    }
+
+    @Test
+    fun `a cancellation is not notified, on screen or not`() {
+        assertFalse(shouldNotifyPush(PushKind.ANNULATION, appInForeground = true, watcherRunning = false))
+        assertFalse(shouldNotifyPush(PushKind.ANNULATION, appInForeground = false, watcherRunning = false))
+    }
 }
