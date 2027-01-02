@@ -185,10 +185,15 @@ class PushService : Service() {
      * One message of the stream, in the order it arrived (01/01/2027): read, remembered, routed. A
      * relay or phone-control demand is answered by its own flow; an urgent alert goes to
      * [handleUrgent]; the others are ordinary notices. `remember` comes first, so a reconnection
-     * replays nothing already read.
+     * replays nothing already read. A cancellation (kit PR #732) withdraws its alert, whatever the
+     * switches say, and goes no further: no acknowledgement, no memory of a rung alert.
      */
     private suspend fun onMessage(message: PushMessage) {
         remember(message.id)
+        if (message.kind == PushKind.ANNULATION) {
+            message.cancelsId?.let(urgentRinger::withdraw)
+            return
+        }
         // A relay or phone-control demand is handled only while « Son et notifications » is on (01/01/2027):
         // with it off the service may run for the urgent alerts alone, and must not open a relay by itself.
         if (message.kind == PushKind.RELAIS_LAN || message.kind == PushKind.TELEPHONE_CONTROLE) {

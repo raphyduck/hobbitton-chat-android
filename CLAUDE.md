@@ -384,6 +384,11 @@ that arrives waits for the other to finish. The lock is held by the scheduler (i
   **Channel** `butler_urgent_v1`: HIGH, alarm usage, vibration; `setBypassDnd` is not set, so Do Not
   Disturb still applies. Its sound is the channel's, and a changed sound needs a new id (`_v2`), since a
   channel keeps the sound it was created with. Tags ntfy: `urgent` and `exp-<epoch s>`.
+  **Cancellation** (kit PR #732): the tags `annulation` and `annule-<id>` (`<id>` the ntfy id of the alert)
+  give `PushKind.ANNULATION`, read first and never urgent (`PushMessage.cancelsId`). `onMessage` calls
+  `UrgentRinger.withdraw(cancelsId)` and returns: the ring stops, the notice goes, whatever the switches,
+  and no acknowledgement or rung memory is written. An unknown id is harmless. A repost checks under the
+  same lock that its alert is still ringing, so a withdrawal is never undone.
   **Ringing** (`UrgentRinger`, `:app`): the sound is the channel's, looped by `FLAG_INSISTENT`; no
   `MediaPlayer`. It rings 60 s, then is stopped by cancelling the notice and reposting it silent. At
   2 min it rings once more if unacknowledged, and the notice is checked (`urgentShown`) before any repost,
