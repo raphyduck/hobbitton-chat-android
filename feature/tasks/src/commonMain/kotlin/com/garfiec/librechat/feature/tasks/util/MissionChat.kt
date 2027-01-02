@@ -489,7 +489,11 @@ fun List<ChatTurn>.mergedAssistantRuns(): List<ChatTurn> {
         if (turn is ChatTurn.Assistant && previous is ChatTurn.Assistant) {
             merged[merged.lastIndex] = previous.copy(
                 parts = previous.parts + turn.parts,
-                error = turn.error ?: previous.error,
+                // The run's error is its LAST step's (02/01/2027, Raphaël: « l'escalade ne marche
+                // toujours pas, on dirait »): a step the provider's filter refused, then taken
+                // over by the next model, kept its red « No answer » under the answer that
+                // followed. A later step that wrote something replaces it; an empty one does not.
+                error = if (turn.parts.isEmpty()) turn.error ?: previous.error else turn.error,
                 model = turn.model ?: previous.model,
                 tokens = turn.tokens ?: previous.tokens,
                 cost = listOfNotNull(previous.cost, turn.cost).takeIf { it.isNotEmpty() }?.sum(),
