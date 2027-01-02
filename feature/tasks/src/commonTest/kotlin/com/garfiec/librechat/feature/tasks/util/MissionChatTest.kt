@@ -557,6 +557,27 @@ class ChatBlockTest {
     }
 
     @Test
+    fun aMergedRunShowsOnlyTheErrorOfItsLastStep() {
+        // 02/01/2027: the pilot's step was refused by the provider's filter, the next model
+        // took over and answered; the refusal stayed in red under that answer.
+        val refused = ChatTurn.Assistant("msg_2a", parts = listOf(tool("t1")), error = "ContentPolicyViolationError")
+        val answered = ChatTurn.Assistant("msg_3a", parts = listOf(text("p1", "Voilà.")))
+
+        assertEquals(null, assertIs<ChatTurn.Assistant>(listOf(refused, answered).mergedAssistantRuns().single()).error)
+        // A run that ends on the refusal still shows it, and an empty step after it hides nothing.
+        assertEquals(
+            "ContentPolicyViolationError",
+            assertIs<ChatTurn.Assistant>(listOf(answered.copy(key = "msg_1a"), refused).mergedAssistantRuns().single()).error,
+        )
+        assertEquals(
+            "ContentPolicyViolationError",
+            assertIs<ChatTurn.Assistant>(
+                listOf(refused, ChatTurn.Assistant("msg_3a")).mergedAssistantRuns().single(),
+            ).error,
+        )
+    }
+
+    @Test
     fun reasoningAndToolsFoldTogetherAndProseStaysOut() {
         val blocks = listOf(thinking("r1"), tool("t1"), text("p1", "Trois sans justificatif.")).asBlocks()
 
