@@ -210,4 +210,49 @@ class PushTest {
         assertEquals(PushRoute.RING, route(freshUrgent.copy(expiresAtMs = nowMs + 1)))
         assertEquals(PushRoute.SILENT, route(freshUrgent.copy(expiresAtMs = nowMs - 1)))
     }
+
+    private fun cancelLine(tags: String, title: String = "Demande close"): String =
+        """{"id":"can1","time":1,"event":"message","topic":"t","title":"$title",""" +
+            """"message":"","priority":1,"tags":[$tags]}"""
+
+    @Test
+    fun `a cancellation names the alert it withdraws, and keeps its own id`() {
+        val message = parsePushLine(cancelLine(""""annulation","annule-AbC123""""))!!
+        assertEquals(PushKind.ANNULATION, message.kind)
+        assertEquals("AbC123", message.cancelsId)
+        assertEquals("can1", message.id)
+        assertFalse(message.urgent)
+        assertNull(message.click)
+    }
+
+    @Test
+    fun `a cancellation without a usable alert id is still a cancellation, never an alert`() {
+        val bare = parsePushLine(cancelLine(""""annulation""""))!!
+        assertEquals(PushKind.ANNULATION, bare.kind)
+        assertNull(bare.cancelsId)
+        val empty = parsePushLine(cancelLine(""""annulation","annule-""""))!!
+        assertEquals(PushKind.ANNULATION, empty.kind)
+        assertNull(empty.cancelsId)
+    }
+
+    @Test
+    fun `a cancellation is never urgent, whatever its other tags`() {
+        val message = parsePushLine(cancelLine(""""annulation","annule-X1","urgent","question","exp-4102444800"""))!!
+        assertEquals(PushKind.ANNULATION, message.kind)
+        assertEquals("X1", message.cancelsId)
+        assertFalse(message.urgent)
+    }
+
+    @Test
+    fun `an annule tag alone changes nothing`() {
+        val message = parsePushLine(cancelLine(""""question","annule-X1""""))!!
+        assertEquals(PushKind.QUESTION, message.kind)
+        assertNull(message.cancelsId)
+    }
+
+    @Test
+    fun `a cancellation is not notified, on screen or not`() {
+        assertFalse(shouldNotifyPush(PushKind.ANNULATION, appInForeground = true, watcherRunning = false))
+        assertFalse(shouldNotifyPush(PushKind.ANNULATION, appInForeground = false, watcherRunning = false))
+    }
 }

@@ -36,6 +36,12 @@ data class PushMessage(
     val urgent: Boolean = false,
     /** The alert's expiry, in epoch ms, from the tag `exp-<epoch seconds>`; null when it has none. */
     val expiresAtMs: Long? = null,
+    /**
+     * For a cancellation ([PushKind.ANNULATION]) only: the ntfy id of the urgent alert it withdraws,
+     * from the tag `annule-<id>`; null when the tag is absent or empty. [id] stays the cancellation's
+     * own id, and is never the alert's.
+     */
+    val cancelsId: String? = null,
 )
 
 /**
@@ -43,7 +49,7 @@ data class PushMessage(
  * session asked for SSH through the annuaire and waits for the person's approval, which is given
  * on the SSH connector's own page, with the passkey.
  */
-enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, TELEPHONE_CONTROLE, OTHER }
+enum class PushKind { DECISION, QUESTION, SSH, RELAIS_LAN, TELEPHONE_CONTROLE, ANNULATION, OTHER }
 
 private val ntfyJson = Json { ignoreUnknownKeys = true }
 
@@ -58,6 +64,8 @@ fun parsePushLine(line: String): PushMessage? {
     val id = frame.text("id") ?: return null
     val tags = (frame["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     val kind = when {
+        // A cancellation (kit PR #732) is read first: even a malformed one must never show as an alert.
+        CANCEL_TAG in tags -> PushKind.ANNULATION
         // The relay's demand (09/12/2026, A1) is read before the others: its tag is its own.
         RelayProtocol.PUSH_TAG in tags -> PushKind.RELAIS_LAN
         // The control demand (protocol 2) has its own tag, read before the generic ones.
@@ -77,9 +85,23 @@ fun parsePushLine(line: String): PushMessage? {
         link = click?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) },
         click = click,
         time = (frame["time"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull(),
-        urgent = URGENT_TAG in tags,
+        // A cancellation is never an urgent alert, whatever its other tags: it cannot ring nor be acknowledged.
+        urgent = kind != PushKind.ANNULATION && URGENT_TAG in tags,
         expiresAtMs = tags.firstNotNullOfOrNull(::expiryOfTag),
+        cancelsId = if (kind == PushKind.ANNULATION) tags.firstNotNullOfOrNull(::cancelledIdOfTag) else null,
     )
+}
+
+/** The tag of a cancellation (kit PR #732): it withdraws the urgent alert named by [CANCELLED_PREFIX]. */
+const val CANCEL_TAG = "annulation"
+
+/** The prefix of a cancellation's tag, `annule-<id>`, where `<id>` is the ntfy id of the alert. */
+private const val CANCELLED_PREFIX = "annule-"
+
+/** The alert id a tag names, kept as sent (case and dashes); null for any other tag or an empty id. */
+internal fun cancelledIdOfTag(tag: String): String? {
+    if (!tag.startsWith(CANCELLED_PREFIX)) return null
+    return tag.removePrefix(CANCELLED_PREFIX).takeIf { it.isNotEmpty() }
 }
 
 /** The tag of an urgent alert (01/01/2027). */
@@ -182,6 +204,8 @@ fun sessionOfConversationUri(uri: String): String? {
  * following the engine: it notifies that question itself, and the person would hear it twice.
  */
 fun shouldNotifyPush(kind: PushKind, appInForeground: Boolean, watcherRunning: Boolean): Boolean = when {
+    // A cancellation withdraws an alert; it is never a notification of its own (kit PR #732).
+    kind == PushKind.ANNULATION -> false
     // Nothing in the app says an SSH approval waits: the notification goes even on screen.
     kind == PushKind.SSH -> true
     // A relay demand waits for the person's answer: it is shown even on screen (09/12/2026).
