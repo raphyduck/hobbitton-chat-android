@@ -237,7 +237,8 @@ class PushTest {
 
     @Test
     fun `a cancellation is never urgent, whatever its other tags`() {
-        val message = parsePushLine(cancelLine(""""annulation","annule-X1","urgent","question","exp-4102444800"""))!!
+        val tags = "\"annulation\",\"annule-X1\",\"urgent\",\"question\",\"exp-4102444800\""
+        val message = parsePushLine(cancelLine(tags))!!
         assertEquals(PushKind.ANNULATION, message.kind)
         assertEquals("X1", message.cancelsId)
         assertFalse(message.urgent)

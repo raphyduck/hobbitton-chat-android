@@ -227,7 +227,7 @@ class UrgentRingerTest {
         r.withdraw("inconnu")
         step(200_000)
         assertEquals(listOf(true), notice.ringsOf("m1"))
-        assertEquals(emptyList(), notice.ringsOf("inconnu"))
+        assertEquals(emptyList<Boolean>(), notice.ringsOf("inconnu"))
     }
 
     @Test
@@ -248,10 +248,11 @@ class UrgentRingerTest {
         val r = UrgentRinger(notice, this, now = { testScheduler.currentTime })
         r.ring(alert("m1"))
         step(59_000)
-        notice.onCheck = {
+        val withdrawOnce: () -> Unit = {
             notice.onCheck = null
             r.withdraw("m1")
         }
+        notice.onCheck = withdrawOnce
         step(1_000)
         assertEquals(listOf(true), notice.ringsOf("m1"))
         assertEquals(listOf("m1"), notice.cancels)
