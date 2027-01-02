@@ -106,4 +106,16 @@ class AndroidAttentionNotifierTest {
 
         assertThat(shadowOf(manager).allNotifications.size).isEqualTo(before)
     }
+
+    @Test
+    fun cancellingAnAlertTwiceOrAnUnknownIdLeavesTheOtherShown() {
+        notifier.showUrgent(urgent("a"), ringing = false)
+        notifier.showUrgent(urgent("b"), ringing = false)
+        notifier.cancelUrgent("a")
+        notifier.cancelUrgent("a")
+        notifier.cancelUrgent("inconnu")
+
+        assertThat(notifier.urgentShown("a")).isFalse()
+        assertThat(notifier.urgentShown("b")).isTrue()
+    }
 }

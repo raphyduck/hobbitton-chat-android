@@ -42,7 +42,14 @@ class UrgentRingerTest {
             shown -= messageId
         }
 
-        override fun urgentShown(messageId: String): Boolean = messageId in shown
+        /** Runs after each check of [urgentShown], once its answer is known: a race can be staged here. */
+        var onCheck: (() -> Unit)? = null
+
+        override fun urgentShown(messageId: String): Boolean {
+            val shownNow = messageId in shown
+            onCheck?.invoke()
+            return shownNow
+        }
 
         /** The person dismisses or taps: the system no longer shows it. */
         fun dismiss(id: String) {
@@ -182,5 +189,71 @@ class UrgentRingerTest {
         assertEquals(listOf(UrgentRinger.TEST_ID), notice.cancels)
         step(200_000)
         assertEquals(listOf(true), notice.ringsOf(UrgentRinger.TEST_ID))
+    }
+
+    @Test
+    fun `a withdrawal during the first ring stops it, and nothing rings again`() = run { notice, _ ->
+        var held = 0
+        val r = UrgentRinger(notice, this, now = { testScheduler.currentTime }, keepAwake = {
+            held++
+            { held-- }
+        })
+        r.ring(alert("m1"))
+        assertEquals(listOf(true), notice.ringsOf("m1"))
+        r.withdraw("m1")
+        assertEquals(listOf("m1"), notice.cancels)
+        step(200_000)
+        assertEquals(listOf(true), notice.ringsOf("m1"))
+        assertEquals(0, held)
+    }
+
+    @Test
+    fun `a withdrawal during the pause, after the first ring, starts no second ring`() = run { notice, _ ->
+        val r = UrgentRinger(notice, this, now = { testScheduler.currentTime })
+        r.ring(alert("m1"))
+        step(60_000)
+        assertEquals(listOf(true, false), notice.ringsOf("m1"))
+        r.withdraw("m1")
+        step(200_000)
+        assertEquals(listOf(true, false), notice.ringsOf("m1"))
+    }
+
+    @Test
+    fun `withdrawing twice, or an unknown id, is harmless and posts nothing`() = run { notice, _ ->
+        val r = UrgentRinger(notice, this, now = { testScheduler.currentTime })
+        r.ring(alert("m1"))
+        r.withdraw("m1")
+        r.withdraw("m1")
+        r.withdraw("inconnu")
+        step(200_000)
+        assertEquals(listOf(true), notice.ringsOf("m1"))
+        assertEquals(emptyList(), notice.ringsOf("inconnu"))
+    }
+
+    @Test
+    fun `withdrawing one of two alerts leaves the other its full rhythm`() = run { notice, _ ->
+        val r = UrgentRinger(notice, this, now = { testScheduler.currentTime })
+        r.ring(alert("a"))
+        r.ring(alert("b"))
+        r.withdraw("a")
+        step(60_000)
+        assertEquals(listOf(true), notice.ringsOf("a"))
+        assertEquals(listOf(true, false), notice.ringsOf("b"))
+        step(60_000)
+        assertEquals(listOf(true, false, true), notice.ringsOf("b"))
+    }
+
+    @Test
+    fun `a withdrawal that lands after the notice was checked is not undone by a repost`() = run { notice, _ ->
+        val r = UrgentRinger(notice, this, now = { testScheduler.currentTime })
+        r.ring(alert("m1"))
+        step(59_000)
+        notice.onCheck = {
+            notice.onCheck = null
+            r.withdraw("m1")
+        }
+        step(1_000)
+        assertEquals(listOf(true), notice.ringsOf("m1"))
+        assertEquals(listOf("m1"), notice.cancels)
     }
 }

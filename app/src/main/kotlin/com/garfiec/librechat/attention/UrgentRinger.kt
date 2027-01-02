@@ -8,7 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 /**
  * What the ringer needs of the notifier (01/01/2027): posting an urgent alert, withdrawing it, and
@@ -69,6 +71,19 @@ class UrgentRinger(
         return true
     }
 
+    /**
+     * Withdraws an urgent alert the sender has closed (kit PR #732, tag `annule-<id>`): its ring stops
+     * and its notification goes, whether it is ringing, silent, or its follow-up already ended. The
+     * notification is withdrawn even without a job (a silent alert, or a process restarted since).
+     * An unknown id is harmless. Never acknowledged, never remembered as rung.
+     */
+    fun withdraw(messageId: String) {
+        synchronized(rings) {
+            rings.remove(messageId)?.cancel()
+            notifier.cancelUrgent(messageId)
+        }
+    }
+
     private fun launchFollowUp(id: String, release: () -> Unit, body: suspend () -> Unit) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -90,17 +105,18 @@ class UrgentRinger(
     }
 
     private suspend fun followUp(message: PushMessage) {
+        val self = coroutineContext.job
         val origin = now()
         for (ring in 0 until RINGS) {
             if (ring > 0) {
                 // The second ring starts at SECOND_RING_AT_MS from the first; a pause in between.
                 delay(origin + ring * SECOND_RING_AT_MS - now())
                 if (!notifier.urgentShown(message.id) || expired(message)) return
-                repost(message, ringing = true)
+                if (!repost(message, self, ringing = true)) return
             }
             delay(ringLength(message))
             if (!notifier.urgentShown(message.id)) return
-            repost(message, ringing = false)
+            if (!repost(message, self, ringing = false)) return
         }
     }
 
@@ -112,10 +128,16 @@ class UrgentRinger(
 
     private fun expired(message: PushMessage): Boolean = message.expiresAtMs?.let { now() >= it } ?: false
 
-    /** Withdraws the notification, then posts it again: the sound only restarts on a fresh post. */
-    private fun repost(message: PushMessage, ringing: Boolean) {
+    /**
+     * Withdraws the notification, then posts it again: the sound only restarts on a fresh post. Under
+     * the same lock as [withdraw], and only while [self] is still this alert's follow-up: a withdrawal
+     * that lands after the notice was checked is not undone by a repost. Returns false when it did not repost.
+     */
+    private fun repost(message: PushMessage, self: Job, ringing: Boolean): Boolean = synchronized(rings) {
+        if (rings[message.id] !== self) return false
         notifier.cancelUrgent(message.id)
         notifier.showUrgent(message, ringing)
+        true
     }
 
     private fun testMessage() = PushMessage(
